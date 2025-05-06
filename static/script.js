@@ -1,4 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
+  // --- DOM References ---
   const params = new URLSearchParams(window.location.search);
   const fromLogin = params.get("fromLogin");
   const questionElement = document.getElementById('question');
@@ -15,25 +16,50 @@ document.addEventListener('DOMContentLoaded', () => {
   const summaryControls = document.getElementById('summary-controls');
   const timerElement = document.getElementById('timerDisplay');
 
-// 🔓 Expose them globally so displaySummary() can access them
+  // --- Global Exposure ---
   window.summaryContainer = summaryContainer;
   window.exitButton = exitButton;
   window.leaderboardButton = leaderboardButton;
   window.changeDifficultyButton = changeDifficultyButton;
-  window.showScreen = showScreen;
 
-function disablePlayedLevels(playedLevels) {
-  playedLevels.forEach(level => {
-    const btn = document.getElementById(`diff-${level}`);
-    if (btn) {
-      btn.disabled = true;
-      btn.style.opacity = "0.3";
-      btn.title = "You've already played this level.";
+  // --- Utility Functions ---
+  function disablePlayedLevels(playedLevels) {
+    playedLevels.forEach(level => {
+      const btn = document.getElementById(`diff-${level}`);
+      if (btn) {
+        btn.disabled = true;
+        btn.style.opacity = "0.3";
+        btn.title = "You've already played this level.";
+      }
+    });
+  }
+
+  function getCSRFToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  }
+
+  function showScreen(screenId) {
+    const screens = ['auth-screen', 'reset-screen', 'difficulty-screen', 'game', 'summary-controls'];
+    screens.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.classList.remove('visible');
+        el.classList.add('hidden');
+      }
+    });
+
+    const target = document.getElementById(screenId);
+    if (target) {
+      target.classList.remove('hidden');
+      target.classList.add('visible');
+    } else {
+      console.warn(`⚠️ Attempted to show non-existent screen: ${screenId}`);
     }
-  });
-}
+  }
+  window.showScreen = showScreen; // Defined before assignment (for safety)
 
-fetch('/session_user')
+  // --- Session Fetch Logic ---
+  fetch('/session_user')
     .then(res => {
       if (!res.ok) {
         console.warn("⚠️ Not logged in — redirecting to login.");
@@ -43,53 +69,29 @@ fetch('/session_user')
       return res.json();
     })
     .then(data => {
-  if (!data) return;
-  window.sessionUser = data || {};
-  window.sessionUserLevel = data?.level || "Novice";
+      if (!data) return;
+      window.sessionUser = data || {};
+      window.sessionUserLevel = data?.level || "Novice";
+      showScreen('difficulty-screen');
 
-  // ✅ Show correct screen
-  showScreen('difficulty-screen');
-
-  // 🔁 FETCH played levels AFTER session is loaded
-  fetch('/played_levels')
-    .then(res => res.json())
-    .then(data => {
-      if (data.status === "success") {
-        const played = data.played || [];
-        disablePlayedLevels(played);
-      }
-    })
-    .catch(err => {
-      console.error("❌ Error fetching played levels:", err);
+      fetch('/played_levels')
+        .then(res => res.json())
+        .then(data => {
+          if (data.status === "success") {
+            const played = data.played || [];
+            disablePlayedLevels(played);
+          }
+        })
+        .catch(err => {
+          console.error("❌ Error fetching played levels:", err);
+        });
     });
-})
-
 
   if (submitAnswer) {
     submitAnswer.disabled = false;
   }
-function getCSRFToken() {
-  return document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-}
-function showScreen(screenId) {
-  const screens = ['auth-screen', 'reset-screen', 'difficulty-screen', 'game', 'summary-controls'];
-  screens.forEach(id => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.classList.remove('visible');
-      el.classList.add('hidden');
-    }
-  });
 
-  const target = document.getElementById(screenId);
-  if (target) {
-    target.classList.remove('hidden');
-    target.classList.add('visible');
-  } else {
-    console.warn(`⚠️ Attempted to show non-existent screen: ${screenId}`);
-  }
-}
-
+  // --- Constants and Game State ---
   const allowedDifficultiesByLevel = {
     "Novice": ["novice", "intermediate", "advanced"],
     "Intermediate": ["intermediate", "advanced"],
@@ -108,6 +110,7 @@ function showScreen(screenId) {
   let inTiebreaker = false;
   let askedQuestionsIndices = [];
 
+  // --- Normalizers ---
   const sanitizeAnswer = str => str.replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const normalize = str => str.toLowerCase().replace(/[^\w\s]|_/g, "").replace(/\s+/g, " ").trim();
   const normalizeNumber = str => {
@@ -147,6 +150,7 @@ function showScreen(screenId) {
     return result.padEnd(4, '0');
   };
 
+  // --- Fetch Questions (for a week and difficulty) ---
   async function fetchQuestions(week, difficulty) {
     try {
       const res = await fetch(`/questions?week=${week}&difficulty=${difficulty}`);
@@ -158,7 +162,9 @@ function showScreen(screenId) {
     }
   }
 
-  function finishQuestionRender() { // ✅ PATCH: render rest of question after buzz
+  // --- Game/Question Mechanics ---
+
+  function finishQuestionRender() {
     const set = inTiebreaker ? currentTiebreakers : currentQuestions;
     const question = set[currentQuestionIndex];
     const words = question.question.split(' ');
@@ -179,76 +185,75 @@ function showScreen(screenId) {
     currentDifficulty = difficulty;
     showScreen('game');
 
+    // Only fetch for the week from /current_week, not from week "1"
     fetch('/current_week')
-  .then(res => res.json())
-  .then(data => {
-    const week = data.week;
-    fetchQuestions(week, difficulty).then(qData => {
-      currentQuestions = qData.filter(q => q.series === 'main');
-      currentTiebreakers = qData.filter(q => q.series === 'tiebreaker');
-      currentQuestionIndex = 0;
-      score = 0;
-      inTiebreaker = false;
-      questionSummaries = [];
-      askedQuestionsIndices = [];
+      .then(res => res.json())
+      .then(data => {
+        const week = data.week;
+        fetchQuestions(week, difficulty).then(qData => {
+          currentQuestions = qData.filter(q => q.series === 'main');
+          currentTiebreakers = qData.filter(q => q.series === 'tiebreaker');
+          currentQuestionIndex = 0;
+          score = 0;
+          inTiebreaker = false;
+          questionSummaries = [];
+          askedQuestionsIndices = [];
 
-      scoreElement.textContent = `Score: ${score.toFixed(1)}`;
-      displayQuestion();
-    });
-  })
-  .catch(err => {
-    console.error("❌ Failed to fetch current week:", err);
-  });
-}
-
-function displayQuestion() {
-  if (!questionElement || !submitAnswer || !buzzButton || !answerInput || !questionNumberElement) {
-    console.error('🚫 Game screen not fully rendered yet.');
-    return;
+          scoreElement.textContent = `Score: ${score.toFixed(1)}`;
+          displayQuestion();
+        });
+      })
+      .catch(err => {
+        console.error("❌ Failed to fetch current week:", err);
+      });
   }
+  window.setDifficulty = setDifficulty; // Expose for buttons
 
-  clearAllTimers();
-  buzzed = false;
-  canBuzz = true;
-  resultElement.textContent = '';
-  answerInput.value = '';
-
-  const set = inTiebreaker ? currentTiebreakers : currentQuestions;
-
-  // ✅ CHECK BEFORE USING SET
-  if (!set.length) {
-    questionElement.textContent = "⚠️ No questions available.";
-    buzzButton.classList.add('hidden');
-    submitAnswer.classList.add('hidden');
-    return;
-  }
-
-  const question = set[currentQuestionIndex];
-  const words = question.question.split(' ');
-
-  currentIndex = 0;
-  questionElement.textContent = '';
-  const label = inTiebreaker ? 'Tiebreaker' : 'Question';
-  questionNumberElement.textContent = `${label} ${currentQuestionIndex + 1} of ${set.length}`;
-  askedQuestionsIndices.push(currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0));
-
-  document.querySelector('.answer-section')?.classList.add('hidden');
-buzzButton.classList.remove('hidden');
-
-submitAnswer.disabled = false;
-answerInput.disabled = false;
-answerInput.classList.add('hidden');
-submitAnswer.classList.add('hidden');
-
-  interval = setInterval(() => {
-    if (currentIndex < words.length) {
-      questionElement.textContent += words[currentIndex++] + ' ';
-    } else {
-      clearInterval(interval);
-      startQuestionTimer();
+  function displayQuestion() {
+    if (!questionElement || !submitAnswer || !buzzButton || !answerInput || !questionNumberElement) {
+      console.error('🚫 Game screen not fully rendered yet.');
+      return;
     }
-  }, 343);
-}
+    clearAllTimers();
+    buzzed = false;
+    canBuzz = true;
+    resultElement.textContent = '';
+    answerInput.value = '';
+
+    const set = inTiebreaker ? currentTiebreakers : currentQuestions;
+
+    if (!set.length) {
+      questionElement.textContent = "⚠️ No questions available.";
+      buzzButton.classList.add('hidden');
+      submitAnswer.classList.add('hidden');
+      return;
+    }
+
+    const question = set[currentQuestionIndex];
+    const words = question.question.split(' ');
+
+    currentIndex = 0;
+    questionElement.textContent = '';
+    const label = inTiebreaker ? 'Tiebreaker' : 'Question';
+    questionNumberElement.textContent = `${label} ${currentQuestionIndex + 1} of ${set.length}`;
+    askedQuestionsIndices.push(currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0));
+
+    document.querySelector('.answer-section')?.classList.add('hidden');
+    buzzButton.classList.remove('hidden');
+    submitAnswer.disabled = false;
+    answerInput.disabled = false;
+    answerInput.classList.add('hidden');
+    submitAnswer.classList.add('hidden');
+
+    interval = setInterval(() => {
+      if (currentIndex < words.length) {
+        questionElement.textContent += words[currentIndex++] + ' ';
+      } else {
+        clearInterval(interval);
+        startQuestionTimer();
+      }
+    }, 343);
+  }
 
   function startQuestionTimer() {
     let timeLeft = 5;
@@ -264,66 +269,66 @@ submitAnswer.classList.add('hidden');
         buzzButton.classList.add('hidden');
         resultElement.textContent = "⏰ Time's up!";
         const set = inTiebreaker ? currentTiebreakers : currentQuestions;
-const question = set[currentQuestionIndex];
-const words = question.question.split(' ');
-const buzzIndex = Math.min(currentIndex - 1, words.length - 1);
-const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
+        const question = set[currentQuestionIndex];
+        const words = question.question.split(' ');
+        const buzzIndex = Math.min(currentIndex - 1, words.length - 1);
+        const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
 
-questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0)] = {
-  buzzwordContext,
-  buzzIndex,
-  playerAnswer: 'Unanswered'
-};
-        finishQuestionRender(); // ✅ PATCH: complete question after timeout
+        questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0)] = {
+          buzzwordContext,
+          buzzIndex,
+          playerAnswer: 'Unanswered'
+        };
+        finishQuestionRender();
         showCorrectAnswer();
       }
     }, 1000);
   }
-function getBuzzwordContext(buzzIndex, fullText) {
-  const words = fullText.split(' ');
-  if (buzzIndex < 0 || buzzIndex >= words.length) return '';
 
-  const boldWord = `<strong>${words[buzzIndex]}</strong>`;
-  const before = buzzIndex > 0 ? words[buzzIndex - 1] : '';
-  const after = buzzIndex < words.length - 1 ? words[buzzIndex + 1] : '';
+  function getBuzzwordContext(buzzIndex, fullText) {
+    const words = fullText.split(' ');
+    if (buzzIndex < 0 || buzzIndex >= words.length) return '';
 
-  if (buzzIndex === 0) {
-    return `${boldWord} ${after}`.trim();
-  } else if (buzzIndex === words.length - 1) {
-    return `${before} ${boldWord}`.trim();
-  } else {
-    return `${before} ${boldWord} ${after}`.trim();
+    const boldWord = `<strong>${words[buzzIndex]}</strong>`;
+    const before = buzzIndex > 0 ? words[buzzIndex - 1] : '';
+    const after = buzzIndex < words.length - 1 ? words[buzzIndex + 1] : '';
+
+    if (buzzIndex === 0) {
+      return `${boldWord} ${after}`.trim();
+    } else if (buzzIndex === words.length - 1) {
+      return `${before} ${boldWord}`.trim();
+    } else {
+      return `${before} ${boldWord} ${after}`.trim();
+    }
   }
-}
-function handleBuzz() {
-  if (canBuzz && !buzzed) {
-    buzzed = true;
-    clearAllTimers();
 
-    const set = inTiebreaker ? currentTiebreakers : currentQuestions;
-    const question = set[currentQuestionIndex];
-    const words = question.question.split(' ');
-    const buzzIndex = Math.min(currentIndex - 1, words.length - 1);
+  function handleBuzz() {
+    if (canBuzz && !buzzed) {
+      buzzed = true;
+      clearAllTimers();
 
-    // ✅ NEW: define buzzwordContext correctly
-    const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
+      const set = inTiebreaker ? currentTiebreakers : currentQuestions;
+      const question = set[currentQuestionIndex];
+      const words = question.question.split(' ');
+      const buzzIndex = Math.min(currentIndex - 1, words.length - 1);
+      const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
 
-    questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0)] = {
-      buzzwordContext,
-      buzzIndex,
-      playerAnswer: ''
-    };
+      questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0)] = {
+        buzzwordContext,
+        buzzIndex,
+        playerAnswer: ''
+      };
 
-    document.querySelector('.answer-section')?.classList.remove('hidden');
-    answerInput.classList.remove('hidden');
-    answerInput.disabled = false;
-    submitAnswer.classList.remove('hidden');
-    buzzButton.classList.add('hidden');
-    answerInput.focus();
+      document.querySelector('.answer-section')?.classList.remove('hidden');
+      answerInput.classList.remove('hidden');
+      answerInput.disabled = false;
+      submitAnswer.classList.remove('hidden');
+      buzzButton.classList.add('hidden');
+      answerInput.focus();
 
-    startAnswerTimer();
+      startAnswerTimer();
+    }
   }
-}
 
   function startAnswerTimer() {
     let timeLeft = 8;
@@ -339,18 +344,18 @@ function handleBuzz() {
         answerInput.disabled = true;
         submitAnswer.disabled = true;
         document.querySelector('.answer-section')?.classList.add('hidden');
-const set = inTiebreaker ? currentTiebreakers : currentQuestions;
-const question = set[currentQuestionIndex];
-const words = question.question.split(' ');
-const buzzIndex = Math.min(currentIndex - 1, words.length - 1);
-const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
+        const set = inTiebreaker ? currentTiebreakers : currentQuestions;
+        const question = set[currentQuestionIndex];
+        const words = question.question.split(' ');
+        const buzzIndex = Math.min(currentIndex - 1, words.length - 1);
+        const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
 
-questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0)] = {
-  buzzwordContext,
-  buzzIndex,
-  playerAnswer: 'Unanswered'
-};
-        finishQuestionRender(); // ✅ PATCH
+        questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0)] = {
+          buzzwordContext,
+          buzzIndex,
+          playerAnswer: 'Unanswered'
+        };
+        finishQuestionRender();
         resultElement.textContent = "⏰ Time's up!";
         showCorrectAnswer();
       }
@@ -364,53 +369,71 @@ questionSummaries[currentQuestionIndex + (inTiebreaker ? currentQuestions.length
     resultElement.textContent += ` The correct answer is "${correct}".`;
     startTransitionTimer();
   }
-function moveToNextQuestion() {
-  console.log("➡️ Moving to next question or summary");
-  const set = inTiebreaker ? currentTiebreakers : currentQuestions;
-  currentQuestionIndex++;
-  if (currentQuestionIndex < set.length) {
-    displayQuestion();
-  } else if (!inTiebreaker) {
-    inTiebreaker = true;
-    currentQuestionIndex = 0;
-    displayQuestion();
-  } else {
-    console.log("✅ All done — calling displaySummary()");
-    displaySummary();
-  }
-}
-function startTransitionTimer() {
-  let timeLeft = 5;
-  timerElement.classList.add('timer');
-  console.log(`⏭️ Transition check: inTiebreaker=${inTiebreaker}, currentQuestionIndex=${currentQuestionIndex}`);
-  const mainDone = !inTiebreaker && currentQuestionIndex + 1 >= currentQuestions.length;
-  const tieDone = inTiebreaker && currentQuestionIndex + 1 >= currentTiebreakers.length;
 
-  let label = 'Next question';
-
-  if (mainDone) {
-    label = 'Tiebreakers';
-  } else if (tieDone) {
-    label = 'Summary page';
-  }
-
-  timerElement.textContent = `${label} in: ${timeLeft}s`;
-
-  transitionTimer = setInterval(() => {
-    timeLeft--;
-    timerElement.textContent = `${label} in: ${timeLeft}s`;
-    if (timeLeft <= 0) {
-      clearInterval(transitionTimer);
-      timerElement.textContent = '';
-      moveToNextQuestion();
+  function moveToNextQuestion() {
+    console.log("➡️ Moving to next question or summary");
+    const set = inTiebreaker ? currentTiebreakers : currentQuestions;
+    currentQuestionIndex++;
+    if (currentQuestionIndex < set.length) {
+      displayQuestion();
+    } else if (!inTiebreaker) {
+      inTiebreaker = true;
+      currentQuestionIndex = 0;
+      displayQuestion();
+    } else {
+      console.log("✅ All done — calling displaySummary()");
+      displaySummary();
     }
-  }, 1000);
-}
+  }
 
+  function startTransitionTimer() {
+    let timeLeft = 5;
+    timerElement.classList.add('timer');
+    console.log(`⏭️ Transition check: inTiebreaker=${inTiebreaker}, currentQuestionIndex=${currentQuestionIndex}`);
+    const mainDone = !inTiebreaker && currentQuestionIndex + 1 >= currentQuestions.length;
+    const tieDone = inTiebreaker && currentQuestionIndex + 1 >= currentTiebreakers.length;
+
+    let label = 'Next question';
+
+    if (mainDone) {
+      label = 'Tiebreakers';
+    } else if (tieDone) {
+      label = 'Summary page';
+    }
+
+    timerElement.textContent = `${label} in: ${timeLeft}s`;
+
+    transitionTimer = setInterval(() => {
+      timeLeft--;
+      timerElement.textContent = `${label} in: ${timeLeft}s`;
+      if (timeLeft <= 0) {
+        clearInterval(transitionTimer);
+        timerElement.textContent = '';
+        moveToNextQuestion();
+      }
+    }, 1000);
+  }
+
+  // --- Scoring ---
+  function calculateScore(isCorrect, buzzIndex, questionLength) {
+    if (!isCorrect) return 0;
+    if (inTiebreaker) return 0.1;
+    if (!questionLength || questionLength === 0) return 10;
+
+    const buzzPercent = (buzzIndex / questionLength) * 100;
+    let bonus = 0;
+    if (buzzPercent <= 25) bonus = 5;
+    else if (buzzPercent <= 50) bonus = 3;
+    else if (buzzPercent <= 75) bonus = 1;
+
+    return 10 + bonus;
+  }
+
+  // --- Answer Submission Handler ---
   if (submitAnswer) {
     submitAnswer.addEventListener('click', () => {
       clearInterval(answerTimer);
-      finishQuestionRender(); // ✅ PATCH
+      finishQuestionRender();
       submitAnswer.disabled = true;
       answerInput.disabled = true;
       document.querySelector('.answer-section')?.classList.add('hidden');
@@ -423,11 +446,10 @@ function startTransitionTimer() {
       if (!questionSummaries[summaryIndex]) {
         questionSummaries[summaryIndex] = { buzzwordContext: '', playerAnswer: '' };
       }
-
       questionSummaries[summaryIndex].playerAnswer = userAnswer;
 
-      const optional = correctAnswer.match(/\(([^)]+)\)/);
-      const required = correctAnswer.replace(/\(([^)]+)\)/g, '').toLowerCase().trim();
+      const optional = correctAnswer.match(/$$([^)]+)$$/);
+      const required = correctAnswer.replace(/$$([^)]+)$$/g, '').toLowerCase().trim();
       const normalizedUser = normalize(userAnswer);
       const isNumeric = /^[\d.,eE+-]+$/.test(required);
 
@@ -460,15 +482,14 @@ function startTransitionTimer() {
       }
 
       if (isCorrect) {
-  resultElement.textContent = "✅ Correct!";
-  const questionLength = question.question.split(' ').length;
-  const buzzIndex = questionSummaries[summaryIndex]?.buzzIndex ?? questionLength; // fallback to end
-
-  const earned = calculateScore(true, buzzIndex, questionLength);
-  score += earned;
-  scoreElement.textContent = `Score: ${score.toFixed(1)} (+${earned.toFixed(1)})`;
-} else {
-        resultElement.textContent = `❌ Incorrect. Correct: ${correctAnswer.replace(/\(([^)]+)\)/g, '$1')}`;
+        resultElement.textContent = "✅ Correct!";
+        const questionLength = question.question.split(' ').length;
+        const buzzIndex = questionSummaries[summaryIndex]?.buzzIndex ?? questionLength;
+        const earned = calculateScore(true, buzzIndex, questionLength);
+        score += earned;
+        scoreElement.textContent = `Score: ${score.toFixed(1)} (+${earned.toFixed(1)})`;
+      } else {
+        resultElement.textContent = `❌ Incorrect. Correct: ${correctAnswer.replace(/$$([^)]+)$$/g, '$1')}`;
       }
 
       answerInput.classList.add('hidden');
@@ -477,146 +498,134 @@ function startTransitionTimer() {
     });
   }
 
-function calculateScore(isCorrect, buzzIndex, questionLength) {
-  if (!isCorrect) return 0;
-  if (inTiebreaker) return 0.1;
-
-  if (!questionLength || questionLength === 0) return 10;
-
-  const buzzPercent = (buzzIndex / questionLength) * 100;
-  let bonus = 0;
-
-  if (buzzPercent <= 25) bonus = 5;
-  else if (buzzPercent <= 50) bonus = 3;
-  else if (buzzPercent <= 75) bonus = 1;
-
-  return 10 + bonus;
-}
-
-async function submitScore(username, score) {
-  if (!currentDifficulty || score == null) {
-    console.warn("🚫 submitScore aborted: invalid difficulty or score", { currentDifficulty, score });
-    showScreen('difficulty-screen');
-    return;
-  }
-
-  console.log("[SUBMIT] Sending score:", { username, score, difficulty: currentDifficulty });
-  console.log("[CSRF] Token used:", getCSRFToken());
-
-  try {
-    const res = await fetch('/submit_score', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRFToken': getCSRFToken() // ✅ CSRF FIXED HERE
-      },
-      body: JSON.stringify({ username, score, difficulty: currentDifficulty })
-    });
-
-    const text = await res.text();
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch (jsonErr) {
-      console.error('❌ Non-JSON response from server:', text);
+  // --- Score Submission ---
+  async function submitScore(username, score) {
+    if (!currentDifficulty || score == null) {
+      console.warn("🚫 submitScore aborted: invalid difficulty or score", { currentDifficulty, score });
+      showScreen('difficulty-screen');
       return;
     }
 
-    if (!res.ok) {
-      console.error('❌ Score submission failed:', data.message || res.statusText);
+    console.log("[SUBMIT] Sending score:", { username, score, difficulty: currentDifficulty });
+    console.log("[CSRF] Token used:", getCSRFToken());
+
+    try {
+      const res = await fetch('/submit_score', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCSRFToken() // ✅ Make sure your backend expects X-CSRFToken not X-CSRF-Token
+        },
+        body: JSON.stringify({ username, score, difficulty: currentDifficulty })
+      });
+
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (jsonErr) {
+        console.error('❌ Non-JSON response from server:', text);
+        return;
+      }
+
+      if (!res.ok) {
+        console.error('❌ Score submission failed:', data.message || res.statusText);
+      }
+    } catch (e) {
+      console.error('❌ Error submitting score:', e);
     }
-  } catch (e) {
-    console.error('❌ Error submitting score:', e);
   }
-}
 
+  // --- Summary Display ---
+  function displaySummary() {
+    clearAllTimers();
 
-function displaySummary() {
-  clearAllTimers();
+    const gameDiv = document.getElementById('game');
+    gameDiv.innerHTML = ''; // Clear previous game content
 
-  const gameDiv = document.getElementById('game');
-  gameDiv.innerHTML = ''; // Clear previous game content
+    const summaryCard = document.createElement('div');
+    summaryCard.className = 'quiz-summary-card';
 
-  const summaryCard = document.createElement('div');
-  summaryCard.className = 'quiz-summary-card';
+    const summaryTitle = document.createElement('h2');
+    summaryTitle.textContent = "Quiz Summary";
+    summaryCard.appendChild(summaryTitle);
 
-  const summaryTitle = document.createElement('h2');
-  summaryTitle.textContent = "Quiz Summary";
+    const finalScore = document.createElement('div');
+    finalScore.id = 'final-score';
+    finalScore.textContent = `Final Score: ${score.toFixed(1)}`;
+    summaryCard.appendChild(finalScore);
 
-  const finalScore = document.createElement('div');
-  finalScore.id = 'final-score';
-  finalScore.textContent = `Final Score: ${score.toFixed(1)}`;
+    const resultContainer = document.createElement('div');
+    resultContainer.id = 'result';
 
-  const resultContainer = document.createElement('div');
-  resultContainer.id = 'result';
+    // Build each question summary
+    askedQuestionsIndices.forEach((index) => {
+      const isTiebreaker = index >= currentQuestions.length;
+      const questionSet = isTiebreaker ? currentTiebreakers : currentQuestions;
+      const questionIndex = isTiebreaker ? index - currentQuestions.length : index;
+      const question = questionSet[questionIndex];
+      const summary = questionSummaries[index] || { buzzwordContext: '', playerAnswer: 'Unanswered' };
 
-  // Build each question summary
-  askedQuestionsIndices.forEach((index) => {
-    const isTiebreaker = index >= currentQuestions.length;
-    const questionSet = isTiebreaker ? currentTiebreakers : currentQuestions;
-    const questionIndex = isTiebreaker ? index - currentQuestions.length : index;
-    const question = questionSet[questionIndex];
-    const summary = questionSummaries[index] || { buzzwordContext: '', playerAnswer: 'Unanswered' };
+      const summaryItem = document.createElement('div');
+      summaryItem.className = 'summary-item';
 
-    const summaryItem = document.createElement('div');
-    summaryItem.className = 'summary-item';
-    let bonus = 0;
-const buzzIndex = summary.buzzIndex ?? question.question.split(' ').length;
-const buzzPercent = (buzzIndex / question.question.split(' ').length) * 100;
-if (!isTiebreaker) {
-  if (buzzPercent <= 25) bonus = 5;
-  else if (buzzPercent <= 50) bonus = 3;
-  else if (buzzPercent <= 75) bonus = 1;
-}
-    summaryItem.innerHTML = `
-      <strong>${isTiebreaker ? 'Tiebreaker' : 'Question'} ${questionIndex + 1}:</strong><br>
-      ${summary.buzzwordContext ? `• Buzzword Context: "${summary.buzzwordContext}"<br>` : '• Buzzword Context: (none — no buzz)<br>'}
-      • Your Answer: "${summary.playerAnswer}"<br>
-      • Correct Answer: "${question.answer}"<br>
-      ${!isTiebreaker && bonus > 0 ? `• Bonus Points: +${bonus}<br>` : ''}
-    `;
-    resultContainer.appendChild(summaryItem);
-  });
+      let bonus = 0;
+      const buzzIndex = summary.buzzIndex ?? question.question.split(' ').length;
+      const buzzPercent = (buzzIndex / question.question.split(' ').length) * 100;
+      if (!isTiebreaker) {
+        if (buzzPercent <= 25) bonus = 5;
+        else if (buzzPercent <= 50) bonus = 3;
+        else if (buzzPercent <= 75) bonus = 1;
+      }
 
-  // Buttons
-  const buttonContainer = document.createElement('div');
-  buttonContainer.style.marginTop = '30px';
-  buttonContainer.style.textAlign = 'center';
+      summaryItem.innerHTML = `
+        <strong>${isTiebreaker ? 'Tiebreaker' : 'Question'} ${questionIndex + 1}:</strong><br>
+        ${summary.buzzwordContext ? `• Buzzword Context: "${summary.buzzwordContext}"<br>` : '• Buzzword Context: (none — no buzz)<br>'}
+        • Your Answer: "${summary.playerAnswer}"<br>
+        • Correct Answer: "${question.answer}"<br>
+        ${!isTiebreaker && bonus > 0 ? `• Bonus Points: +${bonus}<br>` : ''}
+      `;
+      resultContainer.appendChild(summaryItem);
+    });
 
-  const exitBtn = document.createElement('button');
-  exitBtn.textContent = 'Exit';
-  exitBtn.className = 'btn';
-  exitBtn.addEventListener('click', () => window.location.href = "/");
+    // Buttons
+    const buttonContainer = document.createElement('div');
+    buttonContainer.style.marginTop = '30px';
+    buttonContainer.style.textAlign = 'center';
 
-  const leaderboardBtn = document.createElement('button');
-  leaderboardBtn.textContent = 'Leaderboard';
-  leaderboardBtn.className = 'btn';
-  leaderboardBtn.addEventListener('click', () => window.location.href = "/leaderboard_page");
+    const exitBtn = document.createElement('button');
+    exitBtn.textContent = 'Exit';
+    exitBtn.className = 'btn';
+    exitBtn.addEventListener('click', () => window.location.href = "/");
 
-  const changeBtn = document.createElement('button');
-  changeBtn.textContent = 'Change Difficulty';
-  changeBtn.className = 'btn';
-  changeBtn.addEventListener('click', () => {
-    document.getElementById('game')?.classList.add('hidden');
-    document.getElementById('difficulty-screen')?.classList.remove('hidden');
-  });
+    const leaderboardBtn = document.createElement('button');
+    leaderboardBtn.textContent = 'Leaderboard';
+    leaderboardBtn.className = 'btn';
+    leaderboardBtn.addEventListener('click', () => window.location.href = "/leaderboard_page");
 
-  buttonContainer.appendChild(exitBtn);
-  buttonContainer.appendChild(leaderboardBtn);
-  buttonContainer.appendChild(changeBtn);
+    const changeBtn = document.createElement('button');
+    changeBtn.textContent = 'Change Difficulty';
+    changeBtn.className = 'btn';
+    changeBtn.addEventListener('click', () => {
+      document.getElementById('game')?.classList.add('hidden');
+      document.getElementById('difficulty-screen')?.classList.remove('hidden');
+    });
 
-  summaryCard.appendChild(summaryTitle);
-  summaryCard.appendChild(finalScore);
-  summaryCard.appendChild(resultContainer);
-  summaryCard.appendChild(buttonContainer);
+    buttonContainer.appendChild(exitBtn);
+    buttonContainer.appendChild(leaderboardBtn);
+    buttonContainer.appendChild(changeBtn);
 
-if (window.sessionUser?.username) {
-  submitScore(window.sessionUser.username, score);
-}
-  gameDiv.appendChild(summaryCard);
-  gameDiv.classList.remove('hidden');
-  gameDiv.classList.add('visible');
-}
+    summaryCard.appendChild(resultContainer);
+    summaryCard.appendChild(buttonContainer);
+
+    if (window.sessionUser?.username) {
+      submitScore(window.sessionUser.username, score);
+    }
+
+    gameDiv.appendChild(summaryCard);
+    gameDiv.classList.remove('hidden');
+    gameDiv.classList.add('visible');
+  }
 
   function clearAllTimers() {
     clearInterval(interval);
@@ -625,6 +634,7 @@ if (window.sessionUser?.username) {
     clearInterval(transitionTimer);
   }
 
+  // Event handlers and navigation
   if (buzzButton) {
     buzzButton.addEventListener('click', handleBuzz);
   }
@@ -650,7 +660,7 @@ if (window.sessionUser?.username) {
     window.location.href = '/leaderboard_page';
   });
 
-  window.setDifficulty = setDifficulty;
+  window.setDifficulty = setDifficulty; // For external access
 
   ["novice", "intermediate", "advanced"].forEach(level => {
     const btn = document.getElementById(`diff-${level}`);

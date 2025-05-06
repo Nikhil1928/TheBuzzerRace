@@ -1,0 +1,46 @@
+question,answer,difficulty,week,series
+What is the capital of France?,Paris,novice,2,main
+What is 5 multiplied by 6?,30,novice,2,main
+What color do you get when you mix red and white?,Pink,novice,2,main
+Which planet is known as the Red Planet?,Mars,novice,2,main
+How many days are there in a leap year?,366,novice,2,main
+What gas do plants absorb from the atmosphere?,Carbon dioxide,novice,2,main
+How many legs does a spider have?,8,novice,2,main
+Who wrote "Green Eggs and Ham"?,Dr. Seuss,novice,2,main
+What is the opposite of "hot"?,Cold,novice,2,main
+What shape has three sides?,Triangle,novice,2,main
+How many continents are there on Earth?,7,novice,2,tiebreaker
+What is the fastest land animal?,Cheetah,novice,2,tiebreaker
+What do bees make?,Honey,novice,2,tiebreaker
+How many hours are there in two days?,48,novice,2,tiebreaker
+What do you call a baby dog?,Puppy,novice,2,tiebreaker
+What is the square root of 144?,12,intermediate,2,main
+Which country has the largest population?,China,intermediate,2,main
+What is the chemical symbol for gold?,Au,intermediate,2,main
+Who painted the Mona Lisa?,Leonardo da Vinci,intermediate,2,main
+What language has the most native speakers?,Mandarin,intermediate,2,main
+In what year did World War II end?,1945,intermediate,2,main
+What is the freezing point of water in Fahrenheit?,32,intermediate,2,main
+Who discovered penicillin?,Alexander Fleming,intermediate,2,main
+What is the third planet from the sun?,Earth,intermediate,2,main
+How many degrees are in a triangle?,180,intermediate,2,main
+What is the smallest prime number?,2,intermediate,2,tiebreaker
+What is the tallest mountain on Earth?,Mount Everest,intermediate,2,tiebreaker
+How many strings does a standard guitar have?,6,intermediate,2,tiebreaker
+What planet has the most moons?,Saturn,intermediate,2,tiebreaker
+What’s the largest internal organ in the human body?,Liver,intermediate,2,tiebreaker
+What is the derivative of x²?,2x,advanced,2,main
+Who formulated the theory of general relativity?,Albert Einstein,advanced,2,main
+What’s the integral of 1/x?,ln|x|,advanced,2,main
+What is Schrödinger's cat a metaphor for?,Quantum superposition,advanced,2,main
+What is the Riemann Hypothesis concerned with?,Prime distribution,advanced,2,main
+Who wrote "The Republic"?,Plato,advanced,2,main
+What is the binary representation of the decimal number 13?,1101,advanced,2,main
+Which organelle is known as the "powerhouse" of the cell?,Mitochondria,advanced,2,main
+What is the capital of Iceland?,Reykjavik,advanced,2,main
+Which element has the atomic number 6?,Carbon,advanced,2,main
+What is Euler’s identity?,e^(iπ) + 1 = 0,advanced,2,tiebreaker
+What year was the UN founded?,1945,advanced,2,tiebreaker
+What’s the derivative of sin(x)?,cos(x),advanced,2,tiebreaker
+Who proposed the heliocentric model?,Copernicus,advanced,2,tiebreaker
+What is the Planck constant symbolized as?,h,advanced,2,tiebreaker

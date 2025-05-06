@@ -1,0 +1,46 @@
+question,answer,difficulty,week,series
+"Who wrote the Declaration of Independence?","(thomas) jefferson",novice,3,main
+"What is the capital of France?","paris",novice,3,main
+"Who lives in a pineapple under the sea?","spongebob (squarepants)",novice,3,main
+"How many legs does a spider have?","8",novice,3,main
+"Who is the famous wizard boy with a lightning bolt scar?","harry potter",novice,3,main
+"What planet do we live on?","earth",novice,3,main
+"Which company created the iPhone?","apple",novice,3,main
+"What do bees collect and use to make honey?","nectar",novice,3,main
+"In Toy Story, who is the space ranger?","buzz lightyear",novice,3,main
+"Which animal is known as man's best friend?","dog",novice,3,main
+"Which ocean is the largest?","pacific",novice,3,tiebreaker
+"Which superhero is Clark Kent?","superman",novice,3,tiebreaker
+"What color do you get by mixing red and white?","pink",novice,3,tiebreaker
+"What does a thermometer measure?","temperature",novice,3,tiebreaker
+"Who is Mickey Mouse's girlfriend?","minnie (mouse)",novice,3,tiebreaker
+"Which planet is known as the Red Planet?","mars",intermediate,3,main
+"Who painted the Mona Lisa?","(leonardo) da vinci",intermediate,3,main
+"Which artist released the song “Bad Guy”?","billie eilish",intermediate,3,main
+"What is the main language spoken in Brazil?","portuguese",intermediate,3,main
+"Which war ended in 1945?","world war 2",intermediate,3,main
+"Who was the first president of the United States?","(george) washington",intermediate,3,main
+"Which series features the Upside Down?","stranger things",intermediate,3,main
+"What is H2O more commonly known as?","water",intermediate,3,main
+"What country gifted the Statue of Liberty to the U.S.?","france",intermediate,3,main
+"Which company makes the PlayStation?","sony",intermediate,3,main
+"Who discovered gravity by watching an apple fall?","(isaac) newton",intermediate,3,tiebreaker
+"Which U.S. state is known as the Sunshine State?","florida",intermediate,3,tiebreaker
+"What’s the name of the villain in Avengers: Infinity War?","thanos",intermediate,3,tiebreaker
+"Who wrote the play “Romeo and Juliet”?","(william) shakespeare",intermediate,3,tiebreaker
+"Which blood type is a universal donor?","o negative",intermediate,3,tiebreaker
+"What’s the powerhouse of the cell?","mitochondria",advanced,3,main
+"What’s the capital of Iceland?","reykjavik",advanced,3,main
+"Which author wrote “1984”?","(george) orwell",advanced,3,main
+"In computing, what does CPU stand for?","central processing unit",advanced,3,main
+"Who won the FIFA World Cup in 2018?","france",advanced,3,main
+"Which element has the symbol 'Fe'?","iron",advanced,3,main
+"What is the hardest naturally occurring substance?","diamond",advanced,3,main
+"What instrument has keys, pedals, and strings?","piano",advanced,3,main
+"What Netflix show stars a woman stuck repeating her birthday?","russian doll",advanced,3,main
+"What is the name of the longest river in the world?","nile",advanced,3,main
+"What does DNA stand for?","deoxyribonucleic acid",advanced,3,tiebreaker
+"Who directed “The Grand Budapest Hotel”?","(wes) anderson",advanced,3,tiebreaker
+"What gas do plants absorb from the atmosphere?","carbon dioxide",advanced,3,tiebreaker
+"Which city hosted the 2021 Summer Olympics?","tokyo",advanced,3,tiebreaker
+"What philosopher wrote “The Republic”?","plato",advanced,3,tiebreaker

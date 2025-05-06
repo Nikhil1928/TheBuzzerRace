@@ -1,12 +1,13 @@
 document.addEventListener('DOMContentLoaded', async () => {
+  // 🏠 HOME BUTTON HANDLER
   const homeBtn = document.getElementById('homeBtn');
   const weekSelector = document.getElementById('weekSelector');
 
-  // 🏠 HOME BUTTON
   homeBtn?.addEventListener('click', () => {
     window.location.href = "/";
   });
 
+  // 🧱 RENDER ENTRIES
   const renderEntries = (entries, containerId) => {
     const container = document.getElementById(containerId);
     container.innerHTML = '';
@@ -31,13 +32,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   };
 
+  // 🌐 FETCH AND RENDER
   const fetchAndRenderLeaderboard = async (week) => {
     try {
       const response = await fetch(`/leaderboard?week=${week}`);
       if (!response.ok) throw new Error('Failed to fetch leaderboard');
 
       const data = await response.json();
-      const scores = data.scores; // ✅ Extract the correct subfield
+      const scores = data.scores;
 
       renderEntries(scores.novice || [], 'novice-entries');
       renderEntries(scores.intermediate || [], 'intermediate-entries');
@@ -51,8 +53,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   };
 
-  // 🗓️ Generate weeks from Jan 1, 2024 to current
-  const start = new Date(Date.UTC(2025, 3, 7)); // April = month 3 (0-indexed)
+  // 🗓️ GENERATE WEEK SELECTOR
+  const start = new Date(Date.UTC(2025, 3, 7)); // April 7, 2025 (month = 3)
   const now = new Date();
   const currentWeek = Math.floor((now - start) / (1000 * 60 * 60 * 24 * 7)) + 1;
 

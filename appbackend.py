@@ -7,13 +7,12 @@ from flask_talisman import Talisman
 from flask_mail import Mail, Message
 from itsdangerous import URLSafeTimedSerializer
 from dotenv import load_dotenv
-from datetime import datetime
+from datetime import datetime, timedelta
 import sqlite3
 import sys
 import os
 import re
 import pytz
-from datetime import timedelta
 
 # ─────────────────────────────
 # 🔐 Security + App Setup
@@ -33,6 +32,7 @@ app.config.update({
     'MAIL_PASSWORD': os.environ.get("MAIL_PASSWORD"),
     'MAIL_DEFAULT_SENDER': os.environ.get("MAIL_DEFAULT_SENDER", "no-reply@thebuzzerrace.com")
 })
+
 CST = pytz.timezone("US/Central")
 START_DATE = CST.localize(datetime(2025, 4, 7, 0, 0, 0))
 mail = Mail(app)
@@ -89,16 +89,14 @@ def landing():
 
 @app.route("/game")
 def game():
-    # Optional: check session first
     if "user_id" not in session:
         return redirect(url_for("login_page"))
-    return render_template("index.html")  # actual game screen
+    return render_template("index.html")
 
 @app.route("/questions", methods=["GET"])
 def get_questions():
-    week = request.args.get('week') or get_current_week()  # ✅ use query param OR fallback
+    week = request.args.get('week') or get_current_week()
     difficulty = request.args.get('difficulty')
-
     db = get_db_connection()
     questions = db.execute(
         "SELECT * FROM questions WHERE week = ? AND difficulty = ? ORDER BY series DESC, RANDOM()",
@@ -106,7 +104,6 @@ def get_questions():
     ).fetchall()
     db.close()
     return jsonify([dict(q) for q in questions])
-
 
 @app.route("/submit_score", methods=["POST"])
 def submit_score():
@@ -120,6 +117,7 @@ def submit_score():
         score = data.get("score")
         difficulty = data.get("difficulty")
         week = get_current_week()
+
         if not score or not difficulty:
             return jsonify({"status": "error", "message": "Missing score or difficulty"}), 400
 
@@ -138,7 +136,7 @@ def submit_score():
 
 @app.route("/leaderboard", methods=["GET"])
 def leaderboard():
-    week = request.args.get("week", get_current_week())  # 🆕 allow ?week=2
+    week = int(request.args.get("week", get_current_week()))
     db = get_db_connection()
     scores_by_difficulty = {}
 
@@ -155,9 +153,9 @@ def leaderboard():
 
     db.close()
     return jsonify({
-    "week": week,
-    "scores": scores_by_difficulty
-})
+        "week": week,
+        "scores": scores_by_difficulty
+    })
 
 @app.route("/leaderboard_page")
 def leaderboard_page():
@@ -226,11 +224,10 @@ def confirm_email(token):
         db.execute("UPDATE users SET email_verified = 1 WHERE email = ?", (email,))
         db.commit()
         db.close()
-        print(f"✅ Email confirmed: {email}")
-        return redirect(url_for('login_page', confirmed=1))  # 🔁 redirect to login with param
+        return redirect(url_for('login_page', confirmed=1))
     except Exception as e:
         print(f"⚠️ Confirm failed: {e}")
-        return redirect(url_for('login_page', confirmed=0))  # 🔁 still redirect, just with fail state
+        return "Confirmation link expired or invalid.", 400
 
 @app.route("/login")
 def login_page():
@@ -296,29 +293,18 @@ def reset_page(token):
 @limiter.limit("5 per minute")
 @app.route("/reset_password/<token>", methods=["POST"])
 def reset_password(token):
-    print("📩 Reset endpoint hit")
-    print("🔗 Raw token received:", token)
-
     try:
         email = serializer.loads(token, salt='password-reset', max_age=3600)
-        print(f"✅ Token valid for email: {email}")
     except Exception as e:
-        print(f"❌ Token decode failed: {e}")
         return jsonify({"status": "error", "message": "Reset link invalid or expired"}), 400
 
     data = request.get_json(silent=True)
-    print("📦 JSON payload received:", data)
-
     if not data or "password" not in data:
-        print("❌ Invalid data: missing 'password'")
         return jsonify({"status": "error", "message": "Missing or invalid password field"}), 400
 
     password = data["password"]
     if len(password) < 6:
-        print("❌ Password too short")
         return jsonify({"status": "error", "message": "Password must be at least 6 characters"}), 400
-
-    print("🔐 Password accepted. Updating DB...")
 
     db = get_db_connection()
     db.execute("UPDATE users SET password_hash = ? WHERE email = ?",
@@ -326,7 +312,6 @@ def reset_password(token):
     db.commit()
     db.close()
 
-    print("✅ Password reset successful")
     return jsonify({"status": "success", "message": "Password reset successful"})
 
 @app.route("/session_user", methods=["GET"])
