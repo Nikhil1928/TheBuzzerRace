@@ -15,6 +15,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const exitButton = document.getElementById('exitButton');
   const summaryControls = document.getElementById('summary-controls');
   const timerElement = document.getElementById('timerDisplay');
+  const allowedDifficultiesByLevel = {
+    "Novice": ["novice", "intermediate", "advanced"],
+    "Intermediate": ["intermediate", "advanced"],
+    "Advanced": ["advanced"]
+  };
 
   // --- Global Exposure ---
   window.summaryContainer = summaryContainer;
@@ -23,17 +28,6 @@ document.addEventListener('DOMContentLoaded', () => {
   window.changeDifficultyButton = changeDifficultyButton;
 
   // --- Utility Functions ---
-  function disablePlayedLevels(playedLevels) {
-    playedLevels.forEach(level => {
-      const btn = document.getElementById(`diff-${level}`);
-      if (btn) {
-        btn.disabled = true;
-        btn.style.opacity = "0.3";
-        btn.title = "You've already played this level.";
-      }
-    });
-  }
-
   function getCSRFToken() {
     return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
   }
@@ -58,45 +52,142 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.showScreen = showScreen; // Defined before assignment (for safety)
 
-  // --- Session Fetch Logic ---
-  fetch('/session_user')
-    .then(res => {
-      if (!res.ok) {
-        console.warn("⚠️ Not logged in — redirecting to login.");
-        window.location.href = "/login";
-        return null;
-      }
-      return res.json();
-    })
-    .then(data => {
-      if (!data) return;
-      window.sessionUser = data || {};
-      window.sessionUserLevel = data?.level || "Novice";
-      showScreen('difficulty-screen');
+function disableButtonsByRegistrationLevel(userRegLevel) {
+  const allDifficulties = ["novice", "intermediate", "advanced"];
+  // Ensure allowedDifficultiesByLevel is accessible here (should be if global or in same scope)
+  const allowedForThisUser = allowedDifficultiesByLevel[userRegLevel] || [];
 
-      fetch('/played_levels')
-        .then(res => res.json())
-        .then(data => {
-          if (data.status === "success") {
-            const played = data.played || [];
-            disablePlayedLevels(played);
-          }
-        })
-        .catch(err => {
-          console.error("❌ Error fetching played levels:", err);
-        });
-    });
+  allDifficulties.forEach(diff => {
+    const btn = document.getElementById(`diff-${diff}`); // Matches your HTML IDs
+    if (btn) {
+      if (!allowedForThisUser.includes(diff)) {
+        btn.disabled = true;
+        btn.style.opacity = "0.3"; // Visually indicate it's disabled
+        btn.title = `Your registration level (${userRegLevel}) restricts playing ${diff}.`;
+      } else {
+        // If allowed by registration, ensure it's enabled (this function runs first)
+        btn.disabled = false;
+        btn.style.opacity = "1";
+        btn.title = `Play ${diff} level.`; // Default/reset title
+      }
+    } else {
+      console.warn(`Button for difficulty ID 'diff-${diff}' not found in HTML.`);
+    }
+  });
+}
+
+function disableButtonsForPlayedThisWeek(playedLevelsThisWeek) {
+  playedLevelsThisWeek.forEach(level => {
+    const lowerLevel = level.toLowerCase(); // Ensure consistency
+    const btn = document.getElementById(`diff-${lowerLevel}`); // Matches your HTML IDs
+    if (btn) {
+      // Only disable if it's not *already* disabled by registration level.
+      // The button being !btn.disabled means registration level allows it.
+      if (!btn.disabled) {
+        btn.disabled = true;
+        btn.style.opacity = "0.5"; // Can use a slightly different opacity
+        btn.title = "You've already completed this level this week.";
+      }
+    } else {
+      console.warn(`Button for played level ID 'diff-${lowerLevel}' not found in HTML.`);
+    }
+  });
+}
+  // --- Session Fetch Logic ---
+fetch('/session_user')
+  .then(res => {
+    if (!res.ok) {
+      console.warn("⚠️ Session fetch failed or user not logged in — redirecting to login.");
+      window.location.href = "/login"; // Or your actual login page route
+      throw new Error("User not logged in, redirected."); // Stop promise chain
+    }
+    return res.json();
+  })
+  .then(userData => {
+    if (!userData || !userData.user_id) { // Check for a valid user object
+        console.warn("⚠️ Invalid or missing user data after session check, redirecting to login.");
+        window.location.href = "/login"; // Or your actual login page route
+        throw new Error("Invalid user data received, redirected.");
+    }
+    window.sessionUser = userData; // Store user data globally (or in your preferred way)
+    window.sessionUserLevel = userData.level || "Novice"; // Default to Novice if level isn't set
+
+    console.log("👤 User session loaded:", window.sessionUser);
+    console.log("🎓 User registration level:", window.sessionUserLevel);
+
+    // --- Stage 1: Disable buttons based on registration level FIRST ---
+    disableButtonsByRegistrationLevel(window.sessionUserLevel);
+
+    // --- Show the difficulty screen (users can see options, some might be disabled) ---
+    // Ensure showScreen function is defined and works
+    showScreen('difficulty-screen'); // Your HTML ID for difficulty selection
+
+    // --- Stage 2: Fetch the current game week ---
+    return fetch('/current_week'); // Your backend endpoint
+  })
+  .then(res => {
+    if (!res) return; // Handles errors from previous .then blocks that threw
+    if (!res.ok) {
+      throw new Error(`Failed to fetch current week: ${res.status} ${res.statusText}`);
+    }
+    return res.json();
+  })
+  .then(weekData => {
+    if (!weekData || typeof weekData.week === 'undefined') {
+      throw new Error("Invalid or missing 'week' property in /current_week response");
+    }
+    gameCurrentWeek = weekData.week; // Store the fetched week globally
+    console.log(`📅 Game is operating in Week: ${gameCurrentWeek}`);
+
+    // --- Stage 3: Fetch played levels for THIS specific week ---
+    return fetch(`/played_levels?week=${gameCurrentWeek}`); // Pass current week to backend
+  })
+  .then(res => {
+    if (!res) return;
+    if (!res.ok) {
+      throw new Error(`Failed to fetch played levels: ${res.status} ${res.statusText}`);
+    }
+    return res.json();
+  })
+  .then(playedData => {
+    if (!playedData) return;
+    if (playedData.status === "success") {
+      const playedThisWeek = playedData.played || [];
+      // Optional: Log if backend's queried week differs from client's expectation (should match)
+      if (playedData.week_queried !== gameCurrentWeek) {
+          console.warn(`Mismatch: Backend queried played levels for week ${playedData.week_queried}, but client expected ${gameCurrentWeek}. Using data for ${playedData.week_queried}.`);
+      }
+      console.log(`🏅 Levels completed by user in week ${playedData.week_queried}:`, playedThisWeek);
+
+      // --- Stage 4: Disable buttons based on levels played THIS WEEK ---
+      // This will only affect buttons that were not already disabled by registration level.
+      disableButtonsForPlayedThisWeek(playedThisWeek);
+    } else {
+      console.error("❌ Server reported failure fetching played levels:", playedData.message);
+      // Non-critical error: Log it, but the game can proceed.
+      // Buttons for weekly completion won't be disabled if this fails.
+    }
+  })
+  .catch(err => {
+    console.error("❌❌❌ CRITICAL ERROR in initial page setup (session/week/played_levels):", err.message);
+    // Display a user-friendly error if possible, especially if essential data is missing.
+    // For instance, if on difficulty screen, you could show an error message there.
+    const difficultyScreenMessage = document.getElementById('difficulty-screen-message'); // You might need to add an element for this
+    if (difficultyScreenMessage) {
+        difficultyScreenMessage.textContent = "Error loading game settings: " + err.message + ". Please refresh or try again later.";
+        difficultyScreenMessage.style.color = 'red';
+    } else {
+        alert("Error loading game settings: " + err.message + ". Please refresh or try again later.");
+    }
+    // Prevent game from starting if critical data (like user session or week) is missing.
+    // The redirects in earlier .then blocks should handle login issues.
+  });
 
   if (submitAnswer) {
     submitAnswer.disabled = false;
   }
 
   // --- Constants and Game State ---
-  const allowedDifficultiesByLevel = {
-    "Novice": ["novice", "intermediate", "advanced"],
-    "Intermediate": ["intermediate", "advanced"],
-    "Advanced": ["advanced"]
-  };
 
   let currentDifficulty = '';
   let currentQuestions = [];
@@ -109,6 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let canBuzz = false;
   let inTiebreaker = false;
   let askedQuestionsIndices = [];
+  let gameCurrentWeek = null;
 
   // --- Normalizers ---
   const sanitizeAnswer = str => str.replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -151,16 +243,21 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // --- Fetch Questions (for a week and difficulty) ---
-  async function fetchQuestions(week, difficulty) {
-    try {
-      const res = await fetch(`/questions?week=${week}&difficulty=${difficulty}`);
-      if (!res.ok) throw new Error('Failed to fetch questions');
-      return await res.json();
-    } catch (e) {
-      console.error('❌ Error fetching questions:', e);
-      return [];
+async function fetchQuestions(week, difficulty) {
+  try {
+    const res = await fetch(`/questions?week=${week}&difficulty=${difficulty}`);
+    if (!res.ok) {
+      console.error(`Failed to fetch questions: ${res.status} ${res.statusText}`);
+      // Optionally, throw an error to be caught by setDifficulty's .catch
+      throw new Error(`HTTP error ${res.status} while fetching questions.`);
     }
+    return await res.json();
+  } catch (e) {
+    console.error('❌ Error in fetchQuestions:', e);
+    // Return empty array or re-throw, depending on desired error handling
+    return []; // Graceful handling: returns empty array, setDifficulty will handle it
   }
+}
 
   // --- Game/Question Mechanics ---
 
@@ -175,38 +272,84 @@ document.addEventListener('DOMContentLoaded', () => {
     currentIndex = words.length;
   }
 
-  function setDifficulty(difficulty) {
-    const level = window.sessionUserLevel;
-    if (!level || !allowedDifficultiesByLevel[level]?.includes(difficulty.toLowerCase())) {
-      alert(`As a ${level}, you cannot play ${difficulty}.`);
-      return;
-    }
+// This function is called when a difficulty button is clicked
+function setDifficulty(difficulty) {
+  // Ensure window.sessionUserLevel is available (should be from the initial fetch)
+  const userRegLevel = window.sessionUserLevel;
+  const normalizedDifficulty = difficulty.toLowerCase(); // Standardize
 
-    currentDifficulty = difficulty;
-    showScreen('game');
-
-    // Only fetch for the week from /current_week, not from week "1"
-    fetch('/current_week')
-      .then(res => res.json())
-      .then(data => {
-        const week = data.week;
-        fetchQuestions(week, difficulty).then(qData => {
-          currentQuestions = qData.filter(q => q.series === 'main');
-          currentTiebreakers = qData.filter(q => q.series === 'tiebreaker');
-          currentQuestionIndex = 0;
-          score = 0;
-          inTiebreaker = false;
-          questionSummaries = [];
-          askedQuestionsIndices = [];
-
-          scoreElement.textContent = `Score: ${score.toFixed(1)}`;
-          displayQuestion();
-        });
-      })
-      .catch(err => {
-        console.error("❌ Failed to fetch current week:", err);
-      });
+  // --- CHECK 1: Is user's registration level allowed to play this difficulty? ---
+  if (!userRegLevel || !allowedDifficultiesByLevel[userRegLevel]?.includes(normalizedDifficulty)) {
+    alert(`Your current registration level (${userRegLevel}) does not permit playing the ${normalizedDifficulty} difficulty.`);
+    return; // Stop execution
   }
+
+  // --- CHECK 2: Has this specific difficulty button been disabled? ---
+  const diffButton = document.getElementById(`diff-${normalizedDifficulty}`);
+  if (diffButton && diffButton.disabled) {
+      alert(diffButton.title || `The ${normalizedDifficulty} level is currently unavailable.`);
+      return; // Stop execution
+  }
+
+  // --- If all checks pass, proceed to set up and start the game: ---
+  currentDifficulty = normalizedDifficulty;
+  showScreen('game');
+
+  if (gameCurrentWeek === null) {
+      console.error("❌ Critical: Current game week (gameCurrentWeek) is not set. Cannot fetch questions.");
+      alert("Error: Important game information (week) is missing. Please refresh the page.");
+      showScreen('difficulty-screen');
+      return;
+  }
+
+  console.log(`🚀 Attempting to start game: Difficulty '${currentDifficulty}', Week '${gameCurrentWeek}'`);
+
+  fetchQuestions(gameCurrentWeek, currentDifficulty)
+    .then(qData => {
+      if (!qData) {
+          console.error(`❌ fetchQuestions returned undefined/null for ${currentDifficulty}, week ${gameCurrentWeek}.`);
+          const questionElem = document.getElementById('question');
+          if(questionElem) questionElem.textContent = "Failed to load questions. Please try selecting difficulty again or refresh.";
+          setTimeout(() => showScreen('difficulty-screen'), 3000);
+          return;
+      }
+      if (qData.length === 0) {
+          console.warn(`⚠️ No questions found/returned for week ${gameCurrentWeek}, difficulty ${currentDifficulty}.`);
+          const questionElem = document.getElementById('question');
+          if (questionElem) {
+            questionElem.textContent = `No questions are currently available for the ${currentDifficulty} level in week ${gameCurrentWeek}. Please select another level or check back later.`;
+          }
+          const buzzBtn = document.getElementById('buzzButton');
+          if (buzzBtn) buzzBtn.classList.add('hidden');
+          setTimeout(() => {
+            if (document.getElementById('game')?.classList.contains('visible') && (!currentQuestions || currentQuestions.length === 0)) {
+                showScreen('difficulty-screen');
+            }
+          }, 7000);
+          return;
+      }
+
+      currentQuestions = qData.filter(q => q.series === 'main');
+      currentTiebreakers = qData.filter(q => q.series === 'tiebreaker');
+      currentQuestionIndex = 0;
+      score = 0;
+      inTiebreaker = false;
+      questionSummaries = [];
+      askedQuestionsIndices = [];
+
+      const scoreElem = document.getElementById('score');
+      if (scoreElem) scoreElem.textContent = `Score: ${score.toFixed(1)}`;
+      else console.warn("DOM element for score ('score') not found.");
+
+      displayQuestion();
+    })
+    .catch(err => {
+        console.error(`❌❌ Error during fetchQuestions or processing for difficulty ${currentDifficulty}:`, err);
+        alert(`An error occurred while loading questions for ${currentDifficulty}: ${err.message}. Please try again or select a different level.`);
+        showScreen('difficulty-screen');
+    });
+}
+
   window.setDifficulty = setDifficulty; // Expose for buttons
 
   function displayQuestion() {
@@ -362,6 +505,49 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 1000);
   }
 
+function parseAnswerline(input) {
+  const tokens = [];
+  const groupRegex = /\{([^}]+)\}|(\S+)/g;
+  let match;
+
+  while ((match = groupRegex.exec(input)) !== null) {
+    if (match[1]) {
+      const group = match[1];
+      const splitByDoubleSlash = group.includes('//')
+        ? group.split('//').map(s => s.trim())
+        : group.split('/').map(s => s.trim());
+
+      const expanded = splitByDoubleSlash.map(opt =>
+        opt.replace(/^\((.*?)\)$/, '$1').trim() // strip optional ()
+      );
+
+      tokens.push(expanded);
+    } else if (match[2]) {
+      tokens.push([match[2].toLowerCase()]);
+    }
+  }
+
+  return tokens;
+}
+
+function generateAnswerPermutations(tokenGroups) {
+  const results = [];
+
+  function backtrack(index = 0, path = []) {
+    if (index === tokenGroups.length) {
+      results.push(path.join(' '));
+      return;
+    }
+
+    for (const option of tokenGroups[index]) {
+      backtrack(index + 1, [...path, option.toLowerCase()]);
+    }
+  }
+
+  backtrack();
+  return results;
+}
+
   function showCorrectAnswer() {
     const set = inTiebreaker ? currentTiebreakers : currentQuestions;
     const question = set[currentQuestionIndex];
@@ -429,74 +615,166 @@ document.addEventListener('DOMContentLoaded', () => {
     return 10 + bonus;
   }
 
-  // --- Answer Submission Handler ---
-  if (submitAnswer) {
-    submitAnswer.addEventListener('click', () => {
-      clearInterval(answerTimer);
-      finishQuestionRender();
-      submitAnswer.disabled = true;
-      answerInput.disabled = true;
-      document.querySelector('.answer-section')?.classList.add('hidden');
-      const set = inTiebreaker ? currentTiebreakers : currentQuestions;
-      const question = set[currentQuestionIndex];
-      const userAnswer = sanitizeAnswer(answerInput.value);
-      const correctAnswer = question.answer;
-      const summaryIndex = currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0);
+//--- Function to handle answer checking ---
+function extractRequiredOptional(answer) {
+  console.log("1. Original answer:", answer);
 
-      if (!questionSummaries[summaryIndex]) {
-        questionSummaries[summaryIndex] = { buzzwordContext: '', playerAnswer: '' };
-      }
-      questionSummaries[summaryIndex].playerAnswer = userAnswer;
+  // Remove any surrounding quotes if present
+  answer = answer.replace(/^["'](.*)["']$/, '$1');
+  console.log("2. After removing quotes:", answer);
 
-      const optional = correctAnswer.match(/$$([^)]+)$$/);
-      const required = correctAnswer.replace(/$$([^)]+)$$/g, '').toLowerCase().trim();
-      const normalizedUser = normalize(userAnswer);
-      const isNumeric = /^[\d.,eE+-]+$/.test(required);
-
-      let isCorrect = false;
-
-      if (isNumeric) {
-        isCorrect = normalizeNumber(userAnswer) === normalizeNumber(required);
-      } else {
-        const userWords = normalizedUser.split(" ");
-        const requiredWords = required.split(" ");
-        let used = [...userWords];
-
-        isCorrect = requiredWords.every(word => {
-          const idx = used.findIndex(w =>
-            soundex(w) === soundex(word) || levenshtein(w, word) <= Math.floor(word.length * 0.25)
-          );
-          if (idx !== -1) used.splice(idx, 1);
-          return idx !== -1;
-        });
-
-        if (isCorrect && optional?.[1]) {
-          const opt = optional[1].toLowerCase();
-          if (used.length > 0) {
-            const idx = used.findIndex(w =>
-              soundex(w) === soundex(opt) || levenshtein(w, opt) <= Math.floor(opt.length * 0.25)
-            );
-            isCorrect = idx !== -1;
-          }
-        }
-      }
-
-      if (isCorrect) {
-        resultElement.textContent = "✅ Correct!";
-        const questionLength = question.question.split(' ').length;
-        const buzzIndex = questionSummaries[summaryIndex]?.buzzIndex ?? questionLength;
-        const earned = calculateScore(true, buzzIndex, questionLength);
-        score += earned;
-        scoreElement.textContent = `Score: ${score.toFixed(1)} (+${earned.toFixed(1)})`;
-      } else {
-        resultElement.textContent = `❌ Incorrect. Correct: ${correctAnswer.replace(/$$([^)]+)$$/g, '$1')}`;
-      }
-
-      answerInput.classList.add('hidden');
-      submitAnswer.classList.add('hidden');
-      startTransitionTimer();
-    });
+  // Analyze the string character by character
+  console.log("3. String length:", answer.length);
+  console.log("4. Character codes:");
+  for (let i = 0; i < answer.length; i++) {
+    console.log(`   Char at ${i}: '${answer[i]}' - Code: ${answer.charCodeAt(i)}`);
   }
+
+  // Try using different regex for finding parentheses
+  const regexStandard = /$$([^)]+)$$/;
+  const regexUnicode = /[$$\uFF08]([^$$\uFF09]+)[\)\uFF09]/; // Includes Unicode parentheses
+  const regexAny = /[$$$$\{\uFF08]([^$$$$\}\uFF09]+)[\)\]\}\uFF09]/; // Very broad
+
+  const matchStandard = answer.match(regexStandard);
+  const matchUnicode = answer.match(regexUnicode);
+  const matchAny = answer.match(regexAny);
+
+  console.log("5. Standard regex match:", matchStandard);
+  console.log("6. Unicode regex match:", matchUnicode);
+  console.log("7. Any brackets regex match:", matchAny);
+
+  // Manual search for parentheses
+  const openIndex = answer.indexOf('(');
+  const closeIndex = answer.indexOf(')');
+  console.log("8. Manual search - open paren at:", openIndex, "close paren at:", closeIndex);
+
+  if (openIndex >= 0 && closeIndex > openIndex) {
+    // Found parentheses manually
+    const fullMatch = answer.substring(openIndex, closeIndex + 1);
+    const optionalPart = answer.substring(openIndex + 1, closeIndex).trim();
+    const requiredPart = (answer.substring(0, openIndex) + answer.substring(closeIndex + 1)).trim();
+
+    console.log("9. Manually extracted parts:", {
+      fullMatch,
+      optionalPart,
+      requiredPart
+    });
+
+    if (requiredPart === '') {
+      return { required: optionalPart, optional: null };
+    }
+
+    return { required: requiredPart, optional: optionalPart };
+  }
+
+  console.log("10. No parentheses found using any method");
+  return { required: answer, optional: null };
+}
+
+// Place these outside to avoid redefinition per click
+function wordsEquiv(w1, w2) {
+  return soundex(w1) === soundex(w2) ||
+    levenshtein(w1, w2) <= Math.floor(w2.length * 0.25);
+}
+function arrayEquiv(arr1, arr2) {
+  if (arr1.length !== arr2.length) return false;
+  for (let i = 0; i < arr1.length; ++i) {
+    if (!wordsEquiv(arr1[i], arr2[i])) return false;
+  }
+  return true;
+}
+
+if (submitAnswer) {
+  submitAnswer.addEventListener('click', () => {
+    // ... (clear timers, disable inputs, etc. - your existing code here is fine) ...
+    clearInterval(answerTimer);
+    finishQuestionRender();
+    submitAnswer.disabled = true;
+    answerInput.disabled = true;
+    document.querySelector('.answer-section')?.classList.add('hidden');
+
+    const set = inTiebreaker ? currentTiebreakers : currentQuestions;
+    const question = set[currentQuestionIndex];
+    const userAnswerRaw = answerInput.value; // Keep raw for summary
+    const correctAnswerFromDB = question.answer; // Original DB answer for display
+
+    const summaryIndex = currentQuestionIndex + (inTiebreaker ? currentQuestions.length : 0);
+    if (!questionSummaries[summaryIndex]) {
+      // Initialize if not present (e.g., if buzz happened but no answer submitted yet)
+      const words = question.question.split(' ');
+      const buzzIndex = Math.min(currentIndex - 1, words.length - 1); // Recalculate/get buzzIndex
+      const buzzwordContext = getBuzzwordContext(buzzIndex, question.question);
+      questionSummaries[summaryIndex] = { buzzwordContext, buzzIndex, playerAnswer: '' };
+    }
+    questionSummaries[summaryIndex].playerAnswer = userAnswerRaw; // Store raw user answer
+
+    // --- NEW Parsing and Comparison Logic ---
+// Parse the correct answer format from DB
+const { required, optional } = extractRequiredOptional(correctAnswerFromDB.toLowerCase());
+
+// Normalize the user's answer
+const normalizedUserAnswer = normalize(userAnswerRaw);
+const userWords = normalizedUserAnswer.split(" ").filter(Boolean);
+
+// Normalize the required and optional parts
+const normalizedRequired = normalize(required);
+const requiredWords = normalizedRequired.split(" ").filter(Boolean);
+
+let isCorrect = false;
+
+// Handle numeric answers
+const isNumericAnswer = /^[\d.,eE+-]+$/.test(normalizedRequired) && optional === null;
+if (isNumericAnswer) {
+  isCorrect = normalizeNumber(userAnswerRaw) === normalizeNumber(required);
+}
+// Check if user's answer matches just the required part
+else if (arrayEquiv(userWords, requiredWords)) {
+  isCorrect = true;
+}
+// Check combinations with optional parts
+else if (optional) {
+  const normalizedOptional = normalize(optional);
+  const optionalWords = normalizedOptional.split(" ").filter(Boolean);
+
+  // Try required+optional
+  const combinedReqOpt = requiredWords.concat(optionalWords);
+  if (arrayEquiv(userWords, combinedReqOpt)) {
+    isCorrect = true;
+  }
+
+  // Try optional+required
+  const combinedOptReq = optionalWords.concat(requiredWords);
+  if (!isCorrect && arrayEquiv(userWords, combinedOptReq)) {
+    isCorrect = true;
+  }
+
+  // Check if user provided only the optional part when it's substantial
+  if (!isCorrect && optionalWords.length > 0) {
+    // If user's answer is just the optional part
+    if (arrayEquiv(userWords, optionalWords)) {
+      isCorrect = true;
+    }
+  }
+}
+
+    // --- Scoring and Result Display ---
+    if (isCorrect) {
+      resultElement.textContent = "✅ Correct!";
+      const questionLength = question.question.split(' ').length; // Or a more relevant length
+      const actualBuzzIndex = questionSummaries[summaryIndex]?.buzzIndex ?? questionLength;
+      const earned = calculateScore(true, actualBuzzIndex, questionLength);
+      score += earned;
+      if(scoreElement) scoreElement.textContent = `Score: ${score.toFixed(1)} (+${earned.toFixed(1)})`;
+    } else {
+        console.log("INCORRECT ANSWER!");
+      if(resultElement) resultElement.textContent = `❌ Incorrect. The correct answer is: "${correctAnswerFromDB}"`;
+    }
+
+    if(answerInput) answerInput.classList.add('hidden');
+    if(submitAnswer) submitAnswer.classList.add('hidden');
+    startTransitionTimer(); // Ensure this is called
+  });
+}
 
   // --- Score Submission ---
   async function submitScore(username, score) {

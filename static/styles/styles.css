@@ -76,8 +76,10 @@
 /* === GAME SCREEN QUESTION BOX === */
 /* === QUESTION BOX === */
 .question-box {
-  height: 6em; /* ≈ 3 lines @ line-height 1.5em */
-  overflow: hidden;
+  min-height: 8em;
+  max-height: 15em;
+  overflow-y: auto;
+  overflow-x: hidden;
   background-color: #f0f0f0;
   border: 2px solid #ccc;
   border-radius: 5px;
@@ -92,18 +94,21 @@
 /* 🎮 Game Card Wrapper */
 /* 📦 Fixed question layout container */
 .game-card {
-  width: 600px;
-  height: 470px;
-  margin: 25px auto;
-  padding: 20px 30px;
+  width: 95%;
+  max-width: 700px;
+  height: auto;
+  max-height: 95vh;  /* keeps full game view visible without triggering scroll */
+  margin: 20px auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+
   background-color: #fff;
   border-radius: 10px;
   box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
   box-sizing: border-box;
-
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  overflow: hidden;  /* 💯 no scrollbars inside */
 }
 
 /* === TIMER STYLES === */

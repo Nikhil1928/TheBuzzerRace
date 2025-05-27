@@ -334,15 +334,25 @@ def played_levels():
         return jsonify({"status": "error", "message": "Not logged in"}), 401
 
     user_id = session["user_id"]
+    # Expect the frontend to send the current week it's operating under
+    # The 'week' parameter from the request will be the game's current operational week
+    current_game_week = request.args.get('week', type=int)
+
+    if current_game_week is None:
+        # This is a fallback, but frontend should ideally always provide it.
+        # This means the client didn't sync its 'gameCurrentWeek' properly.
+        print("⚠️ /played_levels called without 'week' param from client, using server's current_week.", file=sys.stderr)
+        current_game_week = get_current_week() # get_current_week() is your existing function
+
     db = get_db_connection()
     rows = db.execute(
-        "SELECT DISTINCT difficulty FROM scores WHERE user_id = ?",
-        (user_id,)
+        "SELECT DISTINCT difficulty FROM scores WHERE user_id = ? AND week = ?",  # Added week filter
+        (user_id, current_game_week)
     ).fetchall()
     db.close()
 
-    played = [row["difficulty"].lower() for row in rows]
-    return jsonify({"status": "success", "played": played})
+    played_this_week = [row["difficulty"].lower() for row in rows]
+    return jsonify({"status": "success", "played": played_this_week, "week_queried": current_game_week})
 
 @app.route("/current_week", methods=["GET"])
 def current_week():
