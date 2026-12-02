@@ -601,3 +601,19 @@ button.link.danger { color: var(--bad); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Report a ruling (results list) */
+.summary-list .report { grid-column: 2 / 4; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 2px; font-size: 0.92rem; }
+.summary-list .report .report-note { flex: 1 1 220px; min-width: 0; padding: 6px 10px; font-size: 0.92rem; }
+.link-button { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; text-decoration: underline; cursor: pointer; }
+.link-button:hover { color: var(--purple); }
+.link-button:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+.btn-small { padding: 6px 12px; font-size: 0.9rem; }
+
+/* Admin: needs attention */
+.attention-list { list-style: none; margin: 8px 0 16px; padding: 0; border-top: 1px solid var(--line); }
+.attention-list > li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.attention-list .buttons { margin-top: 4px; }
+.attention-head { font-weight: 700; }
+.attention-question { color: var(--ink); }
+#older-accounts summary { cursor: pointer; color: var(--muted); margin-top: 4px; }

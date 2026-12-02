@@ -212,6 +212,29 @@ def init_db():
         columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
         if "category" not in columns:
             db.execute(f"ALTER TABLE {table} ADD COLUMN category TEXT")
+    # Players can report a ruling they think was wrong; the admin accepts or rejects it.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            game_id INTEGER NOT NULL,
+            question_index INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            username TEXT,
+            note TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            alerted INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TEXT,
+            UNIQUE (game_id, question_index)
+        )
+    """)
+    # When each account was made (unknown for older accounts), and whether the admin
+    # has been told it is still unconfirmed a day later.
+    user_columns = [r[1] for r in db.execute("PRAGMA table_info(users)")]
+    if "created_at" not in user_columns:
+        db.execute("ALTER TABLE users ADD COLUMN created_at TEXT")
+    if "admin_alerted" not in user_columns:
+        db.execute("ALTER TABLE users ADD COLUMN admin_alerted INTEGER NOT NULL DEFAULT 0")
     db.commit()
     db.close()
 
@@ -316,6 +339,17 @@ def game():
 
 def now():
     return time.time()
+
+
+def utc_now_text():
+    """UTC time in SQLite's CURRENT_TIMESTAMP format, so the two can be compared."""
+    return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def points_for(question, buzz_index):
+    if question["tb"]:
+        return TIEBREAKER_POINTS
+    return MAIN_POINTS + bonus_for(buzz_index or 0, len(question["q"].split(" ")))
 
 
 def bonus_for(buzz_index, word_count):
@@ -481,7 +515,8 @@ def game_next():
             for i, q in enumerate(questions):
                 r = results[i] if i < len(results) and results[i] else {"answer": "Unanswered", "correct": False,
                                                                         "points": 0, "buzz_index": None}
-                summary.append({"question": q["q"], "correct_answer": display_answer(q["a"]), "tiebreaker": q["tb"], **r})
+                summary.append({"question": q["q"], "correct_answer": display_answer(q["a"]), "tiebreaker": q["tb"],
+                                "index": i, "reportable": reportable(r), **r})
             return jsonify({"status": "success", "done": True, "score": game["score"], "results": summary})
 
         save_game(db, game["id"], pos=pos, phase="reading", served_at=now(), buzz_at=None, buzz_index=None)
@@ -544,7 +579,7 @@ def game_answer():
         correct = is_correct(answer, q["a"])
         points = 0.0
         if correct:
-            points = TIEBREAKER_POINTS if q["tb"] else MAIN_POINTS + bonus_for(game["buzz_index"], len(q["q"].split(" ")))
+            points = points_for(q, game["buzz_index"])
         score = resolve_current(db, game, answer=answer, correct=correct, points=points)
         return jsonify({"status": "success", "correct": correct, "points": points,
                         "score": score, "correct_answer": display_answer(q["a"])})
@@ -568,6 +603,44 @@ def game_skip():
         return question_over_response(game, current_question(game))
     finally:
         db.close()
+
+def reportable(result):
+    """A ruling can be reported if the player typed an answer and it was marked wrong."""
+    return bool(result) and not result.get("correct") and result.get("answer") not in (None, "", "Unanswered")
+
+
+@app.route("/game/report", methods=["POST"])
+@limiter.limit("20 per hour")
+def game_report():
+    """Report a ruling the player thinks was wrong. Only finished games, only answers marked wrong."""
+    if "user_id" not in session:
+        return jsonify({"status": "error", "message": "Not logged in"}), 401
+    data = json_body()
+    try:
+        game_id, index = int(data.get("game_id")), int(data.get("index"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Invalid report"}), 400
+    note = str(data.get("note") or "").strip()[:300]
+    db = get_db_connection()
+    try:
+        game = db.execute("SELECT * FROM games WHERE id = ? AND user_id = ? AND finished = 1",
+                          (game_id, session["user_id"])).fetchone()
+        if not game:
+            return jsonify({"status": "error", "message": "Game not found"}), 404
+        results = json.loads(game["results"])
+        if not (0 <= index < len(results)) or not reportable(results[index]):
+            return jsonify({"status": "error", "message": "Only answers marked wrong can be reported"}), 400
+        try:
+            db.execute("INSERT INTO reports (game_id, question_index, user_id, username, note) VALUES (?, ?, ?, ?, ?)",
+                       (game_id, index, session["user_id"], session.get("username"), note))
+            db.commit()
+        except sqlite3.IntegrityError:
+            return jsonify({"status": "error", "message": "You've already reported this one"}), 409
+        log(f"{session.get('username')} reported a ruling (game {game_id}, question {index + 1})")
+        return jsonify({"status": "success"})
+    finally:
+        db.close()
+
 
 @app.route("/leaderboard", methods=["GET"])
 def leaderboard():
@@ -655,8 +728,8 @@ def register():
             return jsonify({"status": "error", "message": "Email already in use"}), 400
 
         cur = db.execute(
-            "INSERT INTO users (username, password_hash, level, email) VALUES (?, ?, ?, ?)",
-            (username, generate_password_hash(password), level, email)
+            "INSERT INTO users (username, password_hash, level, email, created_at) VALUES (?, ?, ?, ?, ?)",
+            (username, generate_password_hash(password), level, email, utc_now_text())
         )
         db.commit()
 
@@ -968,6 +1041,106 @@ def admin_delete():
     db.close()
     log(f"Admin {session.get('username')} deleted week {week} {difficulty} ({cur.rowcount} questions)")
     return jsonify({"status": "success", "deleted": cur.rowcount})
+
+
+# ─────────────────────────────
+# 🛠️ Reported rulings and unconfirmed accounts (admin only)
+# ─────────────────────────────
+def open_reports(db):
+    rows = db.execute("SELECT r.*, g.questions, g.results, g.difficulty, g.category, g.week FROM reports r "
+                      "JOIN games g ON g.id = r.game_id WHERE r.status = 'open' ORDER BY r.created_at").fetchall()
+    out = []
+    for r in rows:
+        q = json.loads(r["questions"])[r["question_index"]]
+        res = json.loads(r["results"])[r["question_index"]]
+        out.append({"id": r["id"], "username": r["username"], "note": r["note"], "created_at": r["created_at"],
+                    "week": r["week"], "difficulty": r["difficulty"], "category": r["category"],
+                    "question": q["q"], "correct_answer": q["a"], "given_answer": res["answer"]})
+    return out
+
+
+def unconfirmed_accounts(db):
+    rows = db.execute("SELECT id, username, email, level, created_at FROM users WHERE email_verified = 0 "
+                      "ORDER BY created_at IS NULL, created_at DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.route("/admin/attention")
+def admin_attention():
+    err = admin_only()
+    if err:
+        return err
+    db = get_db_connection()
+    try:
+        return jsonify({"status": "success", "reports": open_reports(db), "unconfirmed": unconfirmed_accounts(db)})
+    finally:
+        db.close()
+
+
+@app.route("/admin/reports/resolve", methods=["POST"])
+def admin_resolve_report():
+    """Accept (the answer was right: give the points and fix the leaderboard) or reject a report."""
+    err = admin_only()
+    if err:
+        return err
+    data = json_body()
+    accept = bool(data.get("accept"))
+    db = get_db_connection()
+    try:
+        rep = db.execute("SELECT * FROM reports WHERE id = ? AND status = 'open'", (data.get("id"),)).fetchone()
+        if not rep:
+            return jsonify({"status": "error", "message": "That report was already handled"}), 404
+        points = 0.0
+        if accept:
+            game = db.execute("SELECT * FROM games WHERE id = ?", (rep["game_id"],)).fetchone()
+            results = json.loads(game["results"])
+            q = json.loads(game["questions"])[rep["question_index"]]
+            r = results[rep["question_index"]]
+            points = points_for(q, r.get("buzz_index"))
+            r.update(correct=True, points=points, accepted_on_report=True)
+            score = round(game["score"] + points, 1)
+            db.execute("UPDATE games SET results = ?, score = ? WHERE id = ?", (json.dumps(results), score, game["id"]))
+            db.execute("UPDATE scores SET score = ? WHERE user_id = ? AND week = ? AND LOWER(difficulty) = ? "
+                       "AND category IS ?", (score, game["user_id"], game["week"], game["difficulty"], game["category"]))
+        db.execute("UPDATE reports SET status = ?, resolved_at = ? WHERE id = ?",
+                   ("accepted" if accept else "rejected", utc_now_text(), rep["id"]))
+        db.commit()
+        log(f"Admin {session.get('username')} {'accepted' if accept else 'rejected'} report {rep['id']}")
+        return jsonify({"status": "success", "points": points})
+    finally:
+        db.close()
+
+
+@app.route("/admin/accounts/confirm", methods=["POST"])
+def admin_confirm_account():
+    err = admin_only()
+    if err:
+        return err
+    db = get_db_connection()
+    cur = db.execute("UPDATE users SET email_verified = 1 WHERE id = ? AND email_verified = 0", (json_body().get("id"),))
+    db.commit()
+    db.close()
+    if not cur.rowcount:
+        return jsonify({"status": "error", "message": "That account is already confirmed"}), 404
+    log(f"Admin {session.get('username')} confirmed an account by hand")
+    return jsonify({"status": "success"})
+
+
+@app.route("/admin/accounts/resend", methods=["POST"])
+@limiter.limit("30 per hour")
+def admin_resend_confirmation():
+    err = admin_only()
+    if err:
+        return err
+    db = get_db_connection()
+    user = db.execute("SELECT username, email FROM users WHERE id = ? AND email_verified = 0",
+                      (json_body().get("id"),)).fetchone()
+    db.close()
+    if not user:
+        return jsonify({"status": "error", "message": "That account is already confirmed"}), 404
+    if not send_confirmation_email(user["username"], user["email"]):
+        return jsonify({"status": "error", "message": "The email couldn't be sent. Try again later."}), 502
+    return jsonify({"status": "success"})
 
 
 @app.errorhandler(400)

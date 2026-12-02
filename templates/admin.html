@@ -2,6 +2,25 @@
 {% block title %}Add questions – The Buzzer Race{% endblock %}
 {% block content %}
   <div class="page-head"><h1 class="title-on-blue">Add questions</h1></div>
+  <section class="panel" id="attention-panel">
+    <h2>Needs attention</h2>
+    <p id="attention-empty" class="muted">Nothing needs attention.</p>
+    <div id="reports-block" class="hidden">
+      <h3>Reported rulings</h3>
+      <p class="muted">A player thinks their answer was right. Accepting gives them the points and updates the leaderboard.</p>
+      <ul id="reports-list" class="attention-list"></ul>
+    </div>
+    <div id="accounts-block" class="hidden">
+      <h3>Unconfirmed accounts</h3>
+      <p class="muted">These players haven't clicked their confirmation link, so they can't log in. School email filters often block it. Confirm the account yourself if you know who it is, or send the email again.</p>
+      <ul id="accounts-list" class="attention-list"></ul>
+      <details id="older-accounts" class="hidden">
+        <summary></summary>
+        <ul id="older-accounts-list" class="attention-list"></ul>
+      </details>
+    </div>
+    <div id="attention-message" class="message" role="status"></div>
+  </section>
   <section class="panel">
     <h2>Weeks</h2>
     <p class="muted">It's <strong>week <span id="current-week">…</span></strong> now. Each week starts Monday at midnight, US Central time. Load future weeks any time and they go live on their own.</p>
@@ -76,4 +95,4 @@
     </ul>
   </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=3) }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=4) }}"></script>{% endblock %}

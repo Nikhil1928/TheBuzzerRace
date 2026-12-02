@@ -55,6 +55,89 @@ document.addEventListener('DOMContentLoaded', () => {
     message.className = 'message ' + kind;
   }
 
+  // --- Needs attention: reported rulings and unconfirmed accounts ---
+  const attentionMessage = document.getElementById('attention-message');
+
+  function setAttentionMessage(text, kind = '') {
+    attentionMessage.textContent = text;
+    attentionMessage.className = 'message ' + kind;
+  }
+
+  function actionButton(label, className, onClick) {
+    const b = el('button', label, className);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await onClick(); } catch (e) { setAttentionMessage(e.message, 'error'); b.disabled = false; }
+    });
+    return b;
+  }
+
+  function reportItem(r) {
+    const li = el('li');
+    const where = `Week ${r.week}, ${r.difficulty}${r.category ? ', ' + (CAT_NAME[r.category] || r.category) : ''}`;
+    li.appendChild(el('div', `${r.username}, ${where}`, 'attention-head'));
+    li.appendChild(el('div', r.question, 'attention-question'));
+    [['They answered: ', r.given_answer], ['Answer key: ', r.correct_answer]].forEach(([label, value]) => {
+      const line = el('div');
+      line.appendChild(el('span', label, 'muted'));
+      line.appendChild(el('strong', value));
+      li.appendChild(line);
+    });
+    if (r.note) li.appendChild(el('div', `Their note: ${r.note}`, 'muted'));
+    const buttons = el('div', null, 'buttons');
+    buttons.appendChild(actionButton('Accept: give the points', 'btn', async () => {
+      const d = await api('/admin/reports/resolve', { id: r.id, accept: true });
+      setAttentionMessage(`Accepted. ${r.username} gets ${d.points} points.`, 'ok');
+      loadAttention();
+    }));
+    buttons.appendChild(actionButton('Reject', 'btn btn-quiet', async () => {
+      await api('/admin/reports/resolve', { id: r.id, accept: false });
+      setAttentionMessage('Rejected.', 'ok');
+      loadAttention();
+    }));
+    li.appendChild(buttons);
+    return li;
+  }
+
+  function accountItem(u) {
+    const li = el('li', null, 'attention-row');
+    const when = u.created_at ? `signed up ${new Date(u.created_at.replace(' ', 'T') + 'Z').toLocaleString()}` : 'sign-up date unknown';
+    li.appendChild(el('div', `${u.username} (${u.level}), ${u.email}, ${when}`));
+    const buttons = el('div', null, 'buttons');
+    buttons.appendChild(actionButton('Confirm account', 'btn', async () => {
+      await api('/admin/accounts/confirm', { id: u.id });
+      setAttentionMessage(`${u.username} can log in now.`, 'ok');
+      loadAttention();
+    }));
+    buttons.appendChild(actionButton('Resend email', 'btn btn-quiet', async () => {
+      await api('/admin/accounts/resend', { id: u.id });
+      setAttentionMessage(`Sent a new confirmation email to ${u.email}.`, 'ok');
+    }));
+    li.appendChild(buttons);
+    return li;
+  }
+
+  async function loadAttention() {
+    const data = await api('/admin/attention');
+    const reportsList = document.getElementById('reports-list');
+    const accountsList = document.getElementById('accounts-list');
+    const olderList = document.getElementById('older-accounts-list');
+    const older = document.getElementById('older-accounts');
+    reportsList.innerHTML = ''; accountsList.innerHTML = ''; olderList.innerHTML = '';
+    data.reports.forEach(r => reportsList.appendChild(reportItem(r)));
+    const dated = data.unconfirmed.filter(u => u.created_at);
+    const undated = data.unconfirmed.filter(u => !u.created_at);
+    dated.forEach(u => accountsList.appendChild(accountItem(u)));
+    undated.forEach(u => olderList.appendChild(accountItem(u)));
+    older.querySelector('summary').textContent = `${undated.length} older unconfirmed account${undated.length === 1 ? '' : 's'}`;
+    older.classList.toggle('hidden', !undated.length);
+    document.getElementById('reports-block').classList.toggle('hidden', !data.reports.length);
+    document.getElementById('accounts-block').classList.toggle('hidden', !data.unconfirmed.length);
+    document.getElementById('attention-empty').classList.toggle('hidden', !!(data.reports.length || data.unconfirmed.length));
+  }
+  loadAttention().catch(e => setAttentionMessage(e.message, 'error'));
+
   // --- Weeks table ---
   async function loadWeeks() {
     const data = await api('/admin/questions/overview');

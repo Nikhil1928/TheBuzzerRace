@@ -426,6 +426,44 @@ document.addEventListener('DOMContentLoaded', () => {
     return p;
   }
 
+  // "Report ruling" under an answer marked wrong: an optional note, then it goes to the admin.
+  function reportControl(index) {
+    const wrap = el('div', null, 'report');
+    const open = el('button', 'Think you were right? Report this ruling', 'link-button');
+    open.type = 'button';
+    open.addEventListener('click', () => {
+      wrap.innerHTML = '';
+      const note = el('input', null, 'input report-note');
+      note.type = 'text';
+      note.maxLength = 300;
+      note.placeholder = 'Why was your answer right? (optional)';
+      note.setAttribute('aria-label', 'Why was your answer right?');
+      const send = el('button', 'Send report', 'btn btn-quiet btn-small');
+      send.type = 'button';
+      send.addEventListener('click', async () => {
+        send.disabled = true;
+        try {
+          const res = await fetch('/game/report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCSRFToken() },
+            body: JSON.stringify({ game_id: gameId, index, note: note.value })
+          });
+          const d = await res.json().catch(() => ({}));
+          wrap.innerHTML = '';
+          wrap.appendChild(el('span', res.ok ? 'Reported. If your answer was right, your score will be updated.'
+                                             : (d.message || "Couldn't send the report. Please try again."), 'muted'));
+        } catch (e) {
+          send.disabled = false;
+        }
+      });
+      wrap.appendChild(note);
+      wrap.appendChild(send);
+      note.focus();
+    });
+    wrap.appendChild(open);
+    return wrap;
+  }
+
   function displaySummary(data) {
     clearAllTimers();
     resetTimer();
@@ -452,6 +490,7 @@ document.addEventListener('DOMContentLoaded', () => {
       li.appendChild(body);
       li.appendChild(el('span', r.correct ? `+${Number(r.points).toFixed(1)}` : '0', 'points' + (r.correct ? '' : ' zero')));
       li.appendChild(buzzContext(r.question, r.buzz_index));
+      if (r.reportable) li.appendChild(reportControl(r.index));
       list.appendChild(li);
     });
     summary.appendChild(list);
