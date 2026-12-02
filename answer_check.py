@@ -30,6 +30,60 @@ def normalize(text):
     return _SPACES.sub(" ", text).strip()
 
 
+# ── Latin i/j and u/v ────────────────────────────────────────────────
+# j and v are always consonants, so "Juno" may match "Iuno" and "Vergilius"
+# may match "Uergilius" — but only where the i or u in the other spelling is
+# itself a consonant. "adimo" never matches "adjmo".
+_VOWELS = set("aeiouy")
+# Prefixes after which i + vowel is consonantal (adiungo, coniunx, iniuria, obiectum).
+_I_PREFIXES = ("ab", "ad", "com", "con", "dis", "in", "ob", "per", "sub")
+
+
+def _word_start(text, k):
+    return text.rfind(" ", 0, k) + 1
+
+
+def _consonantal(text, k):
+    """Is the i or u at text[k] a consonant (one that could be written j or v)?
+    Only the unambiguous cases count: word-initial before a vowel (iam, Iuno, uox),
+    between vowels (maior, eius, nouus, auis), and for i, straight after a common
+    prefix (adiungo, coniunx). After other consonants it stays a vowel, because
+    words like audio/voluit/tenuis would otherwise wrongly match audjo/volvit/tenvis."""
+    nxt = text[k + 1] if k + 1 < len(text) else ""
+    if nxt not in _VOWELS or (text[k] == "i" and nxt == "i"):
+        return False
+    start = _word_start(text, k)
+    if k == start:
+        return True
+    prev = text[k - 1]
+    if prev in _VOWELS:
+        return True
+    return text[k] == "i" and text[start:k] in _I_PREFIXES
+
+
+def latin_equal(a, b):
+    """True if two normalized answers differ only by i/j or u/v in consonant positions."""
+    if len(a) != len(b):
+        return False
+    for k, (x, y) in enumerate(zip(a, b)):
+        if x == y:
+            continue
+        pair = {x, y}
+        if pair == {"i", "j"}:
+            side = a if x == "i" else b
+        elif pair == {"u", "v"}:
+            side = a if x == "u" else b
+        else:
+            return False
+        if not _consonantal(side, k):
+            return False
+    return True
+
+
+def _matches(answer, candidates):
+    return answer in candidates or any(latin_equal(answer, c) for c in candidates)
+
+
 def levenshtein(a, b):
     prev = list(range(len(b) + 1))
     for i in range(1, len(a) + 1):
@@ -102,10 +156,10 @@ def is_correct(user_answer, correct_answer):
         acceptable.update(normalize(p) for p in permutations(parse_answerline(f"{req} {opt}")))
 
     user_req, user_opt = split_optional(user_answer)
-    if normalize(user_req or user_answer) in acceptable:
+    if _matches(normalize(user_req or user_answer), acceptable):
         return True
     if user_opt and opt:
-        return normalize(user_req) in required_perms and words_equiv(normalize(user_opt), normalize(opt))
+        return _matches(normalize(user_req), required_perms) and words_equiv(normalize(user_opt), normalize(opt))
     return False
 
 
