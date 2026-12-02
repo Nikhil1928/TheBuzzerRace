@@ -241,7 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!res.ok) throw new Error(`couldn't load this week's rounds (${res.status})`);
       const data = await res.json();
       gameCurrentWeek = data.week;
-      weekLine.textContent = `It's week ${gameCurrentWeek}. Play the full round, or pick quick 5-question categories instead. Each can be played once a week.`;
+      weekLine.textContent = `It's week ${gameCurrentWeek}. Play the full round, or pick quick 5-question categories instead. Each can be played once a week. If you play a category round, you can't play the full round, and if you play the full round, you can't play the category rounds.`;
       renderLevels(data.levels);
       showScreen('difficulty-screen');
     } catch (err) {
