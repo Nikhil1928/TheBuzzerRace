@@ -201,14 +201,12 @@ document.addEventListener('DOMContentLoaded', () => {
       head.appendChild(el('h2', LEVEL_NAMES[level.difficulty], 'level-name'));
       card.appendChild(head);
       card.appendChild(roundButton(level.difficulty, null, level.full));
-      // Quick-5 categories: alphabetical, two per row; an odd one out sits centred below.
+      // Quick-5 categories, in alphabetical order, on the line after the label.
       const row = el('div', null, 'chip-row');
       row.appendChild(el('span', 'Or a quick 5:', 'chip-label'));
-      const grid = el('div', null, 'chip-grid');
       [...level.categories]
         .sort((a, b) => CATEGORY_NAMES[a.category].localeCompare(CATEGORY_NAMES[b.category]))
-        .forEach(c => grid.appendChild(roundButton(level.difficulty, c.category, c)));
-      row.appendChild(grid);
+        .forEach(c => row.appendChild(roundButton(level.difficulty, c.category, c)));
       card.appendChild(row);
       const note = levelNote(level);
       if (note) card.appendChild(el('p', note, 'level-note'));
