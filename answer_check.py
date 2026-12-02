@@ -131,6 +131,29 @@ def permutations(token_groups):
     return [" ".join(r) for r in results]
 
 
+_PIECE = re.compile(r"\{([^}]+)\}|\(([^()]*)\)|([^\s(){}]+)")
+
+
+def expand_optional(text):
+    """Every way to read an answer line where each bracketed part may be left out,
+    keeping word order: '(Gaius) (Marcius) Coriolanus' -> 'coriolanus',
+    'gaius coriolanus', 'marcius coriolanus', 'gaius marcius coriolanus'.
+    Brace groups {a/b} still give alternatives. Never returns an empty reading."""
+    results = [[]]
+    for group, optional, word in _PIECE.findall(str(text or "")):
+        if group:
+            options = group.split("//") if "//" in group else group.split("/")
+            choices = [re.sub(r"^\((.*?)\)$", r"\1", o.strip()).strip() for o in options]
+        elif word:
+            choices = [word]
+        else:
+            choices = (permutations(parse_answerline(optional)) if optional.strip() else []) + [""]
+        results = [r + [c] for r in results for c in choices][:MAX_PERMUTATIONS + 1]
+    readings = {normalize(" ".join(x for x in r if x)) for r in results}
+    readings.discard("")
+    return readings
+
+
 def split_optional(answer):
     """'Required (optional)' -> ('Required', 'optional')."""
     answer = re.sub(r"""^["'](.*)["']$""", r"\1", str(answer or "").strip())
@@ -154,6 +177,9 @@ def is_correct(user_answer, correct_answer):
     acceptable = set(required_perms)
     if req and opt:
         acceptable.update(normalize(p) for p in permutations(parse_answerline(f"{req} {opt}")))
+    if "(" in str(correct_answer):
+        # Any bracketed part, anywhere, may be left out (in the order written).
+        acceptable.update(expand_optional(correct_answer))
 
     user_req, user_opt = split_optional(user_answer)
     if _matches(normalize(user_req or user_answer), acceptable):
