@@ -8,9 +8,9 @@ type      main        in the full round (10 per level)
           extra       only in its category round
           Leave type out and it counts as main.
 category  mythology / history / language / literature (myth / hist / lang / lit)
-          Optional for main questions: it also puts the question in that
-          category's 5-question round. Required for extra. Literature is
-          advanced only. Tiebreakers have no category.
+          Optional for main and tiebreaker questions: it also puts the question
+          in that category's 5-question round (where a tiebreaker is just a
+          normal question). Required for extra. Literature is advanced only.
 An optional "week" column overrides the week chosen on the page. Old files in the form
     "question","answer",difficulty,week,series
 also work as they are.
@@ -120,8 +120,6 @@ def parse_questions(text, default_week=None):
             problems.append(f"{label}: category '{category_text}' should be mythology, history, language or literature.")
         elif category and category not in CATEGORIES_BY_DIFFICULTY[difficulty]:
             problems.append(f"{label}: {category.capitalize()} is only offered at advanced level.")
-        elif series == "tiebreaker" and category:
-            problems.append(f"{label}: tiebreakers are only used in the full round, so leave the category blank.")
         elif series == "extra" and not category:
             problems.append(f"{label}: extra questions need a category (they only appear in that category's round).")
         elif week_text and not week_text.isdigit():
@@ -179,7 +177,7 @@ def summarize(rows):
         c = out.setdefault((r["week"], r["difficulty"]), empty_counts())
         if r["series"] in ("main", "tiebreaker"):
             c[r["series"]] += 1
-        if r.get("category") and r["series"] in ("main", "extra"):
+        if r.get("category"):
             c["categories"][r["category"]] = c["categories"].get(r["category"], 0) + 1
     return out
 

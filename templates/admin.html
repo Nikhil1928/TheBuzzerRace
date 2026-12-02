@@ -27,7 +27,7 @@
     <ol class="admin-steps">
       <li>Write one question per line: <strong>question, answer, level, type, category</strong>. You can type them here, paste rows from a spreadsheet, or choose a CSV file.</li>
       <li><strong>Type</strong>: <code>main</code> (one of the full round's 10), <code>tiebreaker</code> (one of its 5 tiebreakers) or <code>extra</code> (only in a category round). Leave it out and it counts as main.</li>
-      <li><strong>Category</strong> (optional for main): <code>mythology</code>, <code>history</code>, <code>language</code>, or <code>literature</code> for advanced. It also puts the question in that category's quick 5. Extra questions need one; tiebreakers don't take one.</li>
+      <li><strong>Category</strong> (optional for main and tiebreaker): <code>mythology</code>, <code>history</code>, <code>language</code>, or <code>literature</code> for advanced. It also puts the question in that category's quick 5, where a tiebreaker plays as a normal question. Extra questions need one.</li>
       <li>Check the week, click <strong>Check</strong>, then <strong>Save</strong>.</li>
     </ol>
 
@@ -72,7 +72,7 @@
       <li><code>{Earth/Terra}</code> accepts either word.</li>
       <li><code>Pacific (Ocean)</code> accepts "Pacific" or "Pacific Ocean".</li>
       <li>Small typos are forgiven automatically.</li>
-      <li>The full round uses a level's 10 main questions, then its 5 tiebreakers. Each category round uses the 5 questions tagged with that category.</li>
+      <li>The full round uses a level's 10 main questions, then its 5 tiebreakers. Each category round uses the 5 questions tagged with that category, whatever their type.</li>
     </ul>
   </section>
 {% endblock %}

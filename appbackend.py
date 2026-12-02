@@ -240,7 +240,7 @@ def round_status(db, user_id, week, reg_level, difficulty):
                             (week, difficulty)).fetchone()[0]
     cat_counts = dict(db.execute(
         "SELECT category, COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
-        "AND series IN ('main', 'extra') AND category IS NOT NULL GROUP BY category", (week, difficulty)).fetchall())
+        "AND category IS NOT NULL GROUP BY category", (week, difficulty)).fetchall())
     games = db.execute("SELECT category, finished FROM games WHERE user_id = ? AND week = ? AND difficulty = ?",
                        (user_id, week, difficulty)).fetchall()
     scores = db.execute("SELECT category FROM scores WHERE user_id = ? AND week = ? AND LOWER(difficulty) = ?",
@@ -437,7 +437,7 @@ def game_start():
                               "AND series IN ('main', 'tiebreaker')", (week, difficulty)).fetchall()
         else:
             rows = db.execute("SELECT question, answer, 'main' AS series FROM questions WHERE week = ? "
-                              "AND LOWER(difficulty) = ? AND series IN ('main', 'extra') AND category = ?",
+                              "AND LOWER(difficulty) = ? AND category = ?",
                               (week, difficulty, category)).fetchall()
         main = [{"q": r["question"], "a": r["answer"], "tb": False} for r in rows if r["series"] == "main"]
         tbs = [{"q": r["question"], "a": r["answer"], "tb": True} for r in rows if r["series"] == "tiebreaker"]
@@ -841,7 +841,7 @@ def week_counts(db):
         c = counts.setdefault((w, r["d"]), empty_counts())
         if r["series"] in ("main", "tiebreaker"):
             c[r["series"]] += r["n"]
-        if r["category"] and r["series"] in ("main", "extra"):
+        if r["category"]:
             c["categories"][r["category"]] = c["categories"].get(r["category"], 0) + r["n"]
     return counts
 
