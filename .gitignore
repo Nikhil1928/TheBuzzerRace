@@ -2,3 +2,9 @@
 .env
 *.pyc
 
+
+# Added 2026-12-01: runtime data and secrets
+quiz.db
+.flask_secret_key
+backup_*/
+__pycache__/

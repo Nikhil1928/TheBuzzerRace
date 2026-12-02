@@ -1,0 +1,99 @@
+"""Answer checking, run on the server so answers never reach the player's browser
+before they've answered.
+
+Answer lines can use:
+  {Earth/Terra}          either option is accepted (also {a//b})
+  Pacific (Ocean)        the part in brackets is optional
+"""
+import re
+
+_NON_WORD = re.compile(r"[^\w\s]|_", re.ASCII)
+_SPACES = re.compile(r"\s+")
+_GROUP = re.compile(r"\{([^}]+)\}|(\S+)")
+_SOUNDEX = {**dict.fromkeys("bfpv", "1"), **dict.fromkeys("cgjkqsxz", "2"),
+            **dict.fromkeys("dt", "3"), "l": "4", "m": "5", "n": "5", "r": "6"}
+MAX_PERMUTATIONS = 500
+
+
+def normalize(text):
+    text = _NON_WORD.sub("", text.lower())
+    return _SPACES.sub(" ", text).strip()
+
+
+def levenshtein(a, b):
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cur[j] = prev[j - 1] if a[i - 1] == b[j - 1] else min(prev[j - 1], cur[j - 1], prev[j]) + 1
+        prev = cur
+    return prev[len(b)]
+
+
+def soundex(text):
+    s = re.sub(r"[^a-z]", "", text.lower())
+    if not s:
+        return ""
+    result, last = s[0].upper(), _SOUNDEX.get(s[0], "")
+    for ch in s[1:]:
+        if len(result) >= 4:
+            break
+        code = _SOUNDEX.get(ch, "")
+        if code and code != last:
+            result += code
+            last = code
+    return result.ljust(4, "0")
+
+
+def words_equiv(w1, w2):
+    return soundex(w1) == soundex(w2) or levenshtein(w1, w2) <= len(w2) * 25 // 100
+
+
+def parse_answerline(text):
+    tokens = []
+    for group, word in _GROUP.findall(text):
+        if group:
+            options = group.split("//") if "//" in group else group.split("/")
+            tokens.append([re.sub(r"^\((.*?)\)$", r"\1", o.strip()).strip() for o in options])
+        elif word:
+            tokens.append([word.lower()])
+    return tokens
+
+
+def permutations(token_groups):
+    results = [[]]
+    for options in token_groups:
+        results = [r + [o.lower()] for r in results for o in options][:MAX_PERMUTATIONS + 1]
+    return [" ".join(r) for r in results]
+
+
+def split_optional(answer):
+    """'Required (optional)' -> ('Required', 'optional')."""
+    answer = re.sub(r"""^["'](.*)["']$""", r"\1", str(answer or "").strip())
+    open_i, close_i = answer.find("("), answer.find(")")
+    if open_i >= 0 and close_i > open_i:
+        optional = answer[open_i + 1:close_i].strip()
+        required = _SPACES.sub(" ", answer[:open_i] + " " + answer[close_i + 1:]).strip()
+        if not required:
+            return optional, None
+        return required, optional
+    return answer, None
+
+
+def is_correct(user_answer, correct_answer):
+    user_answer = str(user_answer or "")
+    if not user_answer.strip():
+        return False
+    req, opt = split_optional(correct_answer)
+    base = req or opt or correct_answer
+    required_perms = [normalize(p) for p in permutations(parse_answerline(base))]
+    acceptable = set(required_perms)
+    if req and opt:
+        acceptable.update(normalize(p) for p in permutations(parse_answerline(f"{req} {opt}")))
+
+    user_req, user_opt = split_optional(user_answer)
+    if normalize(user_req or user_answer) in acceptable:
+        return True
+    if user_opt and opt:
+        return normalize(user_req) in required_perms and words_equiv(normalize(user_opt), normalize(opt))
+    return False

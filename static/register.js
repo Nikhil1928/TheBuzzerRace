@@ -1,37 +1,38 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const form = document.getElementById("register-form");
   const registerBtn = document.getElementById("registerBtn");
   const errorBox = document.getElementById("register-error");
   const warningBox = document.getElementById("username-warning");
 
-  const BAD_WORDS = [
-    "ass", "shit", "fuck", "bitch", "nigger", "fag", "cunt", "retard",
-    "whore", "slut", "dick", "pussy", "nazi", "gay", "rape", "kill"
-  ];
+  // Keep in step with contains_bad_word() in appbackend.py (the server has the final say).
+  const BAD_WORDS_ANYWHERE = ["shit", "fuck", "bitch", "nigger", "nigga", "cunt", "retard",
+    "whore", "slut", "pussy", "nazi"];
+  const BAD_WORDS_WHOLE = ["ass", "fag", "dick", "gay", "rape", "kill"];
+  const LEET = { '@': 'a', '4': 'a', '1': 'i', '!': 'i', '3': 'e', '0': 'o', '$': 's', '5': 's', '7': 't', '+': 't' };
 
-  const LEET_REPLACEMENTS = {
-    '@': 'a', '4': 'a', '1': 'i', '!': 'i', 'l': 'i',
-    '3': 'e', '0': 'o', '$': 's', '5': 's', '7': 't', '+': 't'
-  };
-
-  function normalizeLeetspeak(str) {
-    return str.toLowerCase().split('').map(c => LEET_REPLACEMENTS[c] || c).join('');
+  function variants(text) {
+    const low = text.toLowerCase();
+    const deLeet = low.split('').map(c => LEET[c] || c).join('');
+    const alt = low.split('').map(c => (c === '1' || c === '!') ? 'l' : (LEET[c] || c)).join('');
+    return [low, deLeet, alt, deLeet.replace(/i/g, 'l')];
   }
 
   function containsBadWord(username) {
-    const normalized = normalizeLeetspeak(username);
-    return BAD_WORDS.some(word => normalized.includes(word));
+    return variants(username).some(form =>
+      BAD_WORDS_ANYWHERE.some(w => form.includes(w)) ||
+      form.split(/[_\W]+/).filter(Boolean).some(p => BAD_WORDS_WHOLE.includes(p)));
   }
 
   function getCSRFToken() {
-    return document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
   }
 
   document.getElementById("register-username").addEventListener("input", e => {
-    const username = e.target.value.trim();
-    warningBox.textContent = containsBadWord(username) ? "🚫 This username contains inappropriate content." : "";
+    warningBox.textContent = containsBadWord(e.target.value.trim()) ? "🚫 This username contains inappropriate content." : "";
   });
 
-  registerBtn.addEventListener("click", async () => {
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
     const username = document.getElementById("register-username").value.trim();
     const password = document.getElementById("register-password").value;
     const email = document.getElementById("register-email").value.trim();
@@ -41,27 +42,38 @@ document.addEventListener("DOMContentLoaded", () => {
       errorBox.textContent = "All fields are required.";
       return;
     }
-
+    if (!/^[A-Za-z0-9_]{3,28}$/.test(username)) {
+      errorBox.textContent = "Username must be 3–28 letters, numbers or underscores.";
+      return;
+    }
+    if (password.length < 6) {
+      errorBox.textContent = "Password must be at least 6 characters.";
+      return;
+    }
     if (containsBadWord(username)) {
       errorBox.textContent = "That username is inappropriate.";
       return;
     }
 
-    const res = await fetch("/register", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": getCSRFToken()
-      },
-      body: JSON.stringify({ username, password, email, level })
-    });
-
-    const data = await res.json();
-    if (data.status === "success") {
-      errorBox.textContent = "📧 Registration successful. Check your email.";
-      errorBox.style.color = "white";
-    } else {
-      errorBox.textContent = data.message || "Registration failed.";
+    registerBtn.disabled = true;
+    errorBox.textContent = "";
+    try {
+      const res = await fetch("/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": getCSRFToken() },
+        body: JSON.stringify({ username, password, email, level })
+      });
+      let data = {};
+      try { data = await res.json(); } catch (err) { /* non-JSON */ }
+      if (data.status === "success") {
+        errorBox.textContent = "📧 Registration successful. Check your email (and spam folder) for the confirmation link.";
+        form.reset();
+      } else {
+        errorBox.textContent = data.message || "Registration failed.";
+      }
+    } catch (err) {
+      errorBox.textContent = "Couldn't reach the server. Please try again.";
     }
+    registerBtn.disabled = false;
   });
 });

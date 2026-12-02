@@ -1,15 +1,20 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <title>Reset Password</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles_reset.css') }}">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Reset Password – The Buzzer Race</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles_reset.css', v=2) }}">
 </head>
 <body>
   <h1>Reset Your Password</h1>
-  <input type="password" id="new-password" placeholder="New Password" required>
-  <button id="reset-button">Reset</button>
-  <p id="reset-status"></p>
+  <form id="reset-form" novalidate>
+    <input type="password" id="new-password" placeholder="New Password (6+ characters)" autocomplete="new-password" required>
+    <button type="submit" id="reset-button">Reset</button>
+  </form>
+  <p id="reset-status" role="status"></p>
+  <p><a href="{{ url_for('login_page') }}">Back to login</a></p>
 
-  <script src="{{ url_for('static', filename='reset.js') }}"></script>
+  <script src="{{ url_for('static', filename='reset.js', v=2) }}"></script>
 </body>
 </html>

@@ -1,23 +1,39 @@
-<!-- templates/login.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Login – The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles.css', v=2) }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
 </head>
 <body>
-  <div class="centered-screen visible">
+  <div id="login-screen" class="centered-screen">
     <h1 class="header-title">Login to Play</h1>
-    <form id="login-form">
-      <input type="text" id="login-username" class="form-input" placeholder="Username" required>
-      <input type="password" id="login-password" class="form-input" placeholder="Password" required>
-      <div id="login-error" class="error-message"></div>
-      <button type="button" id="loginBtn">Login</button>
+    <form id="login-form" novalidate>
+      <input type="text" id="login-username" class="form-input" placeholder="Username" autocomplete="username" required>
+      <input type="password" id="login-password" class="form-input" placeholder="Password" autocomplete="current-password" required>
+      <div id="login-error" class="error-message" role="status"></div>
+      <button type="submit" id="loginBtn">Login</button>
     </form>
+    <nav class="screen-links">
+      <button type="button" id="forgotLink" class="link-button">Forgot password?</button>
+      <a href="{{ url_for('register_page') }}">Create an account</a>
+      <a href="{{ url_for('landing') }}">Home</a>
+    </nav>
   </div>
-  <script src="{{ url_for('static', filename='login.js') }}"></script>
+
+  <div id="forgot-screen" class="centered-screen hidden">
+    <h1 class="header-title">Reset Password</h1>
+    <form id="forgot-form" novalidate>
+      <input type="email" id="reset-email" class="form-input" placeholder="Enter your email" autocomplete="email" required>
+      <div id="reset-message" class="error-message" role="status"></div>
+      <button type="submit" id="sendResetLink">Send Reset Link</button>
+    </form>
+    <nav class="screen-links">
+      <button type="button" id="backToLogin" class="link-button">Back to login</button>
+    </nav>
+  </div>
+  <script src="{{ url_for('static', filename='login.js', v=2) }}"></script>
 </body>
 </html>

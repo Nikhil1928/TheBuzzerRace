@@ -1,4 +1,14 @@
-/* === GENERAL TYPOGRAPHY === */
+/* === PAGE === */
+body {
+  font-family: Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  background-color: #3066BE;
+  margin: 0;
+}
+
 .header-title {
   font-size: 2rem;
   font-weight: bold;
@@ -8,7 +18,32 @@
   white-space: nowrap;
 }
 
-/* === FORM INPUTS === */
+/* Visibility toggles (for JS use) */
+.hidden {
+  display: none !important;
+}
+.visible {
+  display: block !important;
+}
+
+/* === FORMS (login / register) === */
+.centered-screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  text-align: center;
+  padding: 0 20px;
+  box-sizing: border-box;
+}
+
+#login-form, #forgot-form, #register-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 .form-input {
   margin: 10px auto;
   padding: 10px;
@@ -18,33 +53,94 @@
   box-sizing: border-box;
 }
 
-/* === BUTTON STYLES === */
-.auth-buttons button,
-.difficulty-buttons button,
-#buzzButton,
-#submitAnswer,
-#exitButton,
-#leaderboardButton,
-#changeDifficultyButton {
+.error-message {
+  color: white;
+  font-weight: bold;
+  margin-top: 10px;
+}
+
+.warning-text {
+  color: orange;
+  font-size: 0.85em;
+  margin-top: 5px;
+  font-weight: bold;
+  text-align: center;
+}
+
+button, input {
+  font-size: 1.2em;
+  padding: 10px 20px;
+  margin-top: 15px;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+button:hover {
+  background-color: #ddd;
+}
+
+.screen-links {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.screen-links a,
+.link-button {
+  color: #963484;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font-size: 1rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.centered-screen .screen-links a,
+.centered-screen .link-button {
+  color: white;
+}
+.link-button:hover {
+  background: none;
+  opacity: 0.8;
+}
+
+/* === DIFFICULTY SCREEN === */
+.game-screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  background-color: white;
+  padding: 30px;
+  border-radius: 10px;
+  box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
+  width: 80%;
+  max-width: 600px;
+  max-height: 90vh;
+  overflow-y: auto;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+.difficulty-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+
+.difficulty-buttons button {
   margin: 10px 5px;
   padding: 10px 20px;
   font-size: 1em;
   cursor: pointer;
-}
-/* Visibility toggles (for JS use) */
-.hidden {
-  display: none !important;
-}
-.visible {
-  display: block !important;
-}
-
-/* Utility classes */
-.text-center {
-  text-align: center;
-}
-.margin-top-lg {
-  margin-top: 20px;
 }
 
 .difficulty-buttons button:disabled {
@@ -52,11 +148,60 @@
   cursor: not-allowed;
 }
 
-/* === ERROR MESSAGES === */
-.error-message {
+.difficulty-btn {
+  font-size: 1.2em;
+  padding: 15px 30px;
+  margin: 0 auto;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.3s;
+  width: 80%;
+  max-width: 300px;
+}
+.difficulty-btn.novice {
+  background-color: #4CAF50;
   color: white;
+}
+.difficulty-btn.intermediate {
+  background-color: #FFA500;
+  color: white;
+}
+.difficulty-btn.advanced {
+  background-color: #963484;
+  color: white;
+}
+.difficulty-btn:hover {
+  transform: scale(1.02);
+  opacity: 0.9;
+}
+
+.info-message {
+  margin-top: 20px;
   font-weight: bold;
-  margin-top: 10px;
+  color: #333;
+  min-height: 1.2em;
+}
+.info-message.error {
+  color: #b00020;
+}
+
+/* === GAME SCREEN === */
+.game-card {
+  width: 95%;
+  max-width: 700px;
+  height: auto;
+  max-height: 95vh;
+  margin: 20px auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background-color: #fff;
+  border-radius: 10px;
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .game-info-bar {
@@ -66,15 +211,12 @@
   font-weight: bold;
   margin-bottom: 25px;
 }
-.warning-text {
-  color: orange;
-  font-size: 0.85em;
-  margin-top: 5px;
-  font-weight: bold;
-  text-align: center;
+
+#score, #questionNumber {
+  font-size: 1.2em;
+  margin-bottom: 10px;
 }
-/* === GAME SCREEN QUESTION BOX === */
-/* === QUESTION BOX === */
+
 .question-box {
   min-height: 8em;
   max-height: 15em;
@@ -91,40 +233,14 @@
   text-align: center;
   word-wrap: break-word;
 }
-/* 🎮 Game Card Wrapper */
-/* 📦 Fixed question layout container */
-.game-card {
-  width: 95%;
-  max-width: 700px;
-  height: auto;
-  max-height: 95vh;  /* keeps full game view visible without triggering scroll */
-  margin: 20px auto;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
 
-  background-color: #fff;
-  border-radius: 10px;
-  box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
-  box-sizing: border-box;
-  overflow: hidden;  /* 💯 no scrollbars inside */
-}
-
-/* === TIMER STYLES === */
-.timer-text {
-  font-size: 1.2em;
-  font-weight: bold;
-  color: #333;
-}
-
-/* 🎯 Controls */
 .buzz-section {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
 }
+
 .buzz-button {
   background-color: #963484;
   color: white;
@@ -138,309 +254,44 @@
   background-color: #7a296b;
 }
 
+#buzzButton {
+  display: block;
+  margin: 0 auto;
+  padding: 10px 20px;
+  font-size: 1em;
+  background-color: #963484;
+  color: white;
+}
+
+.timer-text {
+  font-size: 1.2em;
+  font-weight: bold;
+  color: #333;
+}
+
 #answerInput {
   margin-top: 20px;
 }
 
 #submitAnswer {
-  margin-top: 10px;
-}
-
-#result {
-  margin-top: 20px;
-}
-body {
-    font-family: Arial, sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
-    background-color: #3066BE;
-    margin: 0;
-}
-#welcome-header {
-    font-size: 2.5rem;
-    color: white;
-    text-align: center;
-    margin-bottom: 30px;
-    font-family: Arial, sans-serif;
-}
-
-#auth-level {
-    height: 40px;
-    padding: 0 12px;
-    font-size: 1rem;
-    font-family: Arial, sans-serif;
-    background-color: #963484;
-    color: white;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-
-    text-align-last: center;
-    direction: rtl;
-    display: inline-block;
-
-    /* 💣 Remove native arrow */
-    appearance: none;
-    -webkit-appearance: none;  /* Safari/Chrome */
-    -moz-appearance: none;     /* Firefox */
-    background-image: none;    /* Edge/FF fallback */
-}
-
-
-/* Game screen styles (including your existing #game styles) */
-.game-screen {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;  /* ✅ vertical center */
-  align-items: center;      /* ✅ horizontal center */
-  text-align: center;
-  background-color: white;
-  padding: 30px;
-  border-radius: 10px;
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
-  width: 80%;
-  max-width: 600px;
-  max-height: 90vh;
-  overflow-y: auto;
-  height: 100vh;             /* ✅ important to stretch full screen */
-  box-sizing: border-box;
-}
-
-/* Difficulty selection specific styles */
-.difficulty-buttons {
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  margin-top: 20px;
-  flex-wrap: wrap;
-}
-
-.difficulty-btn {
-    font-size: 1.2em;
-    padding: 15px 30px;
-    margin: 0 auto;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: all 0.3s;
-    width: 80%;
-    max-width: 300px;
-}
-
-.difficulty-btn.novice {
-    background-color: #4CAF50;
-    color: white;
-}
-
-.difficulty-btn.intermediate {
-    background-color: #FFA500;
-    color: white;
-}
-
-.difficulty-btn.advanced {
-    background-color: #963484;
-    color: white;
-}
-
-.difficulty-btn:hover {
-    transform: scale(1.02);
-    opacity: 0.9;
-}
-/* 🧾 Modal Styling */
-.modal {
-  position: fixed;
-  z-index: 999;
-  left: 0; top: 0;
-  width: 100vw; height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: rgba(0,0,0,0.6);
-}
-
-.modal-content {
-  background: white;
-  color: #222;
-  padding: 30px;
-  border-radius: 12px;
-  width: 80%;
-  max-width: 500px;
-  box-shadow: 0 0 15px rgba(0,0,0,0.3);
-  text-align: left;
-  position: relative;
-}
-
-.close-modal {
-  position: absolute;
-  top: 12px;
-  right: 20px;
-  font-size: 24px;
-  font-weight: bold;
-  cursor: pointer;
-}
-
-.how-to-center-wrapper {
-  display: flex;
-  justify-content: center;
-  margin-top: 20px;
-}
-#howToPlayBtn {
   display: block;
   margin: 0 auto;
-}
-.how-to-play-btn {
-  background-color: #ffffff;
-  color: #963484;
-  border: 2px solid #963484;
-  padding: 12px 24px;
-  font-size: 1.1em;
-  font-weight: bold;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.25s ease;
-   margin-top: 20px;
-  text-align: center; /* Optional: center the button */
-}
-
-.how-to-play-btn:hover {
-  background-color: #f3e6f0;
-  color: #7a2869;
-  border-color: #7a2869;
-}
-
-.hidden {
-  display: none !important;
-}
-
-
-
-#score, #questionNumber, #timerElement, #difficulty-display {
-    font-size: 1.2em;
-    margin-bottom: 10px;
-}
-
-button, input {
-    font-size: 1.2em;
-    padding: 10px 20px;
-    margin-top: 15px;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: background-color 0.3s;
-}
-
-button:hover {
-    background-color: #ddd;
-}
-
-#buzzButton {
-    display: block;
-    margin: 0 auto;
-    background-color: #963484;
-    color: white;
-}
-
-#submitAnswer, #exitButton {
-    display: block;
-    margin: 0 auto;
-    background-color: #ddd;
+  padding: 10px 20px;
+  font-size: 1em;
+  background-color: #ddd;
 }
 
 #result {
-    font-size: 1.2em;
-    margin-top: 20px;
-    color: #333;
-    max-height: 400px;
-    overflow-y: auto;
-    text-align: center;
-    width: 100%;
-}
-
-.summary-block {
-  margin-bottom: 15px;
-}
-.summary-item {
-    margin-bottom: 40px;
-    padding: 15px;
-    border-bottom: 2px solid #ccc;
-    background-color: #f9f9f9;
-    border-radius: 5px;
-}
-
-/* New styles for game info section */
-#game-info {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 20px;
-    padding: 10px;
-    background-color: #f5f5f5;
-    border-radius: 5px;
-}
-
-/* Game over screen specific styles */
-#game-over {
-    text-align: center;
-}
-
-#final-score {
-    font-size: 1.5em;
-    margin: 20px 0;
-    color: #963484;
-}
-/* ✨ Centering & layout for login/register screen */
-.centered-screen {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;  /* ✅ vertical center */
-  align-items: center;      /* ✅ horizontal center */
-  height: 100vh;
+  font-size: 1.1em;
+  margin-top: 20px;
+  color: #333;
+  max-height: 400px;
+  overflow-y: auto;
   text-align: center;
-  padding: 0 20px;
-  box-sizing: border-box;
-}
-
-/* Wrapper for stacking content vertically */
-.auth-wrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  max-width: 360px;
-}
-
-/* Form input styles */
-#auth-form {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
   width: 100%;
 }
 
-#auth-form .form-input {
-  width: 100%;
-  padding: 10px;
-  font-size: 1rem;
-  text-align: center;
-  box-sizing: border-box;
-}
-
-/* Button row */
-.auth-buttons {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-
-.auth-buttons button {
-  padding: 10px 16px;
-  font-size: 0.95rem;
-}
-
+/* === SUMMARY === */
 .quiz-summary-card {
   background-color: white;
   padding: 30px;
@@ -468,6 +319,11 @@ button:hover {
   color: #963484;
 }
 
+#score-save-status {
+  margin-bottom: 15px;
+  color: #555;
+}
+
 .summary-item {
   margin-bottom: 30px;
   padding: 15px;
@@ -477,10 +333,10 @@ button:hover {
   text-align: left;
 }
 
-#result {
-  font-size: 1.1em;
-  margin-top: 20px;
-  color: #333;
-  max-height: 400px;
-  overflow-y: auto;
+.summary-buttons {
+  margin-top: 30px;
+  text-align: center;
+}
+.summary-buttons .btn {
+  margin: 5px;
 }
