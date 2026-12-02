@@ -6,6 +6,7 @@ Answer lines can use:
   Pacific (Ocean)        the part in brackets is optional
 """
 import re
+import unicodedata
 
 _NON_WORD = re.compile(r"[^\w\s]|_", re.ASCII)
 _SPACES = re.compile(r"\s+")
@@ -15,8 +16,17 @@ _SOUNDEX = {**dict.fromkeys("bfpv", "1"), **dict.fromkeys("cgjkqsxz", "2"),
 MAX_PERMUTATIONS = 500
 
 
+_LIGATURES = str.maketrans({"æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe", "ß": "ss"})
+
+
+def fold(text):
+    """Drop macrons and other accents and spell out ligatures: 'Certāmen' -> 'Certamen', 'Æneas' -> 'aeneas'."""
+    text = unicodedata.normalize("NFKD", text.translate(_LIGATURES))
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
 def normalize(text):
-    text = _NON_WORD.sub("", text.lower())
+    text = _NON_WORD.sub("", fold(text).lower())
     return _SPACES.sub(" ", text).strip()
 
 

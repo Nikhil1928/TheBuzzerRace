@@ -111,7 +111,7 @@ Talisman(app, content_security_policy={
 })
 
 serializer = URLSafeTimedSerializer(app.secret_key)
-app.permanent_session_lifetime = timedelta(minutes=30)
+app.permanent_session_lifetime = timedelta(days=30)  # stay logged in for 30 days of inactivity
 
 # ─────────────────────────────
 # 📂 DB & Validation
