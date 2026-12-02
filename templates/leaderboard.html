@@ -3,9 +3,20 @@
 {% block content %}
   <div class="page-head">
     <h1 class="title-on-blue">Leaderboard</h1>
-    <label class="week-picker" for="weekSelector">Week
-      <select id="weekSelector" class="input"></select>
-    </label>
+    <div class="pickers">
+      <label class="week-picker" for="roundSelector">Round
+        <select id="roundSelector" class="input">
+          <option value="">Full round</option>
+          <option value="mythology">Mythology</option>
+          <option value="history">History</option>
+          <option value="language">Language</option>
+          <option value="literature">Literature</option>
+        </select>
+      </label>
+      <label class="week-picker" for="weekSelector">Week
+        <select id="weekSelector" class="input"></select>
+      </label>
+    </div>
   </div>
   <div id="leaderboard-container" class="boards">
     <section class="board board-novice"><h2>Novice</h2><ol id="novice-entries"></ol></section>

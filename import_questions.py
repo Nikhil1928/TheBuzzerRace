@@ -36,4 +36,6 @@ if __name__ == "__main__":
     conn.close()
     print(f"✅ Imported {len(rows)} questions:")
     for (week, level), c in sorted(summarize(rows).items()):
-        print(f"   week {week} {level}: {c['main']} main, {c['tiebreaker']} tiebreaker")
+        cats = ", ".join(f"{k} {v}" for k, v in sorted(c["categories"].items()))
+        print(f"   week {week} {level}: full round {c['main']} main + {c['tiebreaker']} tiebreaker"
+              + (f"; category rounds: {cats}" if cats else ""))

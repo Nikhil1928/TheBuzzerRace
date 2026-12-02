@@ -1,5 +1,6 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const weekSelector = document.getElementById('weekSelector');
+  const roundSelector = document.getElementById('roundSelector');
   const container = document.getElementById('leaderboard-container');
   let me = null;
 
@@ -14,6 +15,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const list = document.getElementById(listId);
     if (!list) return;
     list.innerHTML = '';
+    if (entries === null) {
+      list.appendChild(el('li', 'Literature is an advanced-only round.', 'not-offered'));
+      return;
+    }
     if (entries.length === 0) {
       list.appendChild(el('li', 'No scores yet', 'empty'));
       return;
@@ -32,14 +37,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  async function show(week) {
+  async function show() {
+    const week = weekSelector.value || currentWeek || '';
+    const category = roundSelector.value;
     try {
-      const response = await fetch(`/leaderboard?week=${encodeURIComponent(week)}`);
+      const response = await fetch(`/leaderboard?week=${encodeURIComponent(week)}&category=${encodeURIComponent(category)}`);
       if (!response.ok) throw new Error('Failed to fetch leaderboard');
       const scores = (await response.json()).scores || {};
-      renderEntries(scores.novice || [], 'novice-entries');
-      renderEntries(scores.intermediate || [], 'intermediate-entries');
-      renderEntries(scores.advanced || [], 'advanced-entries');
+      ['novice', 'intermediate', 'advanced'].forEach(d =>
+        renderEntries(scores[d] === undefined ? [] : scores[d], `${d}-entries`));
     } catch (err) {
       console.error('Error fetching leaderboard:', err);
       container.textContent = "The leaderboard couldn't be loaded. Refresh the page to try again.";
@@ -62,6 +68,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     weekSelector.appendChild(new Option(w === currentWeek ? `Week ${w} (this week)` : `Week ${w}`, w));
   });
   if (currentWeek) weekSelector.value = String(currentWeek);
-  weekSelector.addEventListener('change', () => show(weekSelector.value));
-  await show(currentWeek || '');
+  weekSelector.addEventListener('change', show);
+  roundSelector.addEventListener('change', show);
+  await show();
 });

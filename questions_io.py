@@ -1,10 +1,17 @@
 """Reading question lists (pasted from a spreadsheet or a CSV file) and saving them.
 
 Columns, in this order, or in any order with a header row naming them:
-    question | answer | level | type
-level is novice / intermediate / advanced (nov / int / adv also work),
-type is main or tiebreaker (tb also works). An optional "week" column overrides
-the week chosen on the page. Old files in the form
+    question | answer | level | type | category
+level     novice / intermediate / advanced (nov / int / adv also work)
+type      main        in the full round (10 per level)
+          tiebreaker  in the full round's tiebreakers (5 per level)
+          extra       only in its category round
+          Leave type out and it counts as main.
+category  mythology / history / language / literature (myth / hist / lang / lit)
+          Optional for main questions: it also puts the question in that
+          category's 5-question round. Required for extra. Literature is
+          advanced only. Tiebreakers have no category.
+An optional "week" column overrides the week chosen on the page. Old files in the form
     "question","answer",difficulty,week,series
 also work as they are.
 """
@@ -13,19 +20,30 @@ import io
 import re
 
 DIFFICULTIES = ("novice", "intermediate", "advanced")
+CATEGORIES = ("mythology", "history", "language", "literature")
+CATEGORIES_BY_DIFFICULTY = {
+    "novice": ("mythology", "history", "language"),
+    "intermediate": ("mythology", "history", "language"),
+    "advanced": ("mythology", "history", "language", "literature"),
+}
+_CATEGORY_ALIASES = {"myth": "mythology", "mythology": "mythology", "history": "history", "hist": "history",
+                     "language": "language", "lang": "language", "grammar": "language",
+                     "literature": "literature", "lit": "literature"}
 _LEVEL_ALIASES = {"nov": "novice", "n": "novice", "beginner": "novice",
                   "int": "intermediate", "inter": "intermediate", "i": "intermediate",
                   "adv": "advanced", "a": "advanced"}
 _SERIES_ALIASES = {"main": "main", "m": "main", "regular": "main", "question": "main",
                    "tiebreaker": "tiebreaker", "tiebreak": "tiebreaker", "tie": "tiebreaker",
                    "tb": "tiebreaker", "t": "tiebreaker", "tie-breaker": "tiebreaker",
-                   "tie breaker": "tiebreaker"}
+                   "tie breaker": "tiebreaker",
+                   "extra": "extra", "x": "extra", "category only": "extra", "category-only": "extra"}
 _HEADER_NAMES = {
     "question": "question", "questions": "question",
     "answer": "answer", "answers": "answer", "answerline": "answer",
     "level": "difficulty", "difficulty": "difficulty",
     "week": "week",
     "type": "series", "series": "series", "kind": "series",
+    "category": "category", "subcategory": "category", "topic": "category",
 }
 
 
@@ -38,9 +56,13 @@ def _series(value):
     return _SERIES_ALIASES.get(value.strip().lower())
 
 
+def _category(value):
+    return _CATEGORY_ALIASES.get(value.strip().lower())
+
+
 def parse_questions(text, default_week=None):
     """Return (rows, problems). Each row is a dict with question, answer,
-    difficulty, week, series. problems is a list of human-readable strings."""
+    difficulty, week, series, category. problems is a list of human-readable strings."""
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip("\n")
     if text.startswith("﻿"):
         text = text[1:]
@@ -69,17 +91,19 @@ def parse_questions(text, default_week=None):
             continue
         if columns:
             rec = {name: cells[i] if i < len(cells) else "" for i, name in enumerate(columns) if name}
-        elif len(cells) >= 5:   # old format: question, answer, difficulty, week, series
+        elif len(cells) >= 5 and cells[3].isdigit():   # old format: question, answer, difficulty, week, series
             rec = dict(zip(("question", "answer", "difficulty", "week", "series"), cells[:5]))
-        elif len(cells) == 4:
-            rec = dict(zip(("question", "answer", "difficulty", "series"), cells))
+        elif len(cells) >= 3:
+            rec = dict(zip(("question", "answer", "difficulty", "series", "category"), cells[:5]))
         else:
-            problems.append(f"Row {line_no}: expected question, answer, level, type — found {len(cells)} column(s).")
+            problems.append(f"Row {line_no}: expected question, answer, level, type, category — found {len(cells)} column(s).")
             continue
 
         question, answer = rec.get("question", ""), rec.get("answer", "")
         difficulty = _level(rec.get("difficulty", ""))
         series = _series(rec.get("series", "") or "main")
+        category_text = rec.get("category", "").strip()
+        category = _category(category_text) if category_text else None
         week_text = rec.get("week", "").strip()
         week = int(week_text) if week_text.isdigit() else default_week
 
@@ -91,7 +115,15 @@ def parse_questions(text, default_week=None):
         elif not difficulty:
             problems.append(f"{label}: level '{rec.get('difficulty', '')}' should be novice, intermediate or advanced.")
         elif not series:
-            problems.append(f"{label}: type '{rec.get('series', '')}' should be main or tiebreaker.")
+            problems.append(f"{label}: type '{rec.get('series', '')}' should be main, tiebreaker or extra.")
+        elif category_text and not category:
+            problems.append(f"{label}: category '{category_text}' should be mythology, history, language or literature.")
+        elif category and category not in CATEGORIES_BY_DIFFICULTY[difficulty]:
+            problems.append(f"{label}: {category.capitalize()} is only offered at advanced level.")
+        elif series == "tiebreaker" and category:
+            problems.append(f"{label}: tiebreakers are only used in the full round, so leave the category blank.")
+        elif series == "extra" and not category:
+            problems.append(f"{label}: extra questions need a category (they only appear in that category's round).")
         elif week_text and not week_text.isdigit():
             problems.append(f"{label}: week '{week_text}' isn't a number.")
         elif not week or week < 1:
@@ -100,15 +132,55 @@ def parse_questions(text, default_week=None):
             problems.append(f"{label}: the question or answer is too long.")
         else:
             rows.append({"question": re.sub(r"\s+", " ", question), "answer": answer.strip(),
-                         "difficulty": difficulty, "week": week, "series": series})
+                         "difficulty": difficulty, "week": week, "series": series, "category": category})
     return rows, problems
 
 
+def empty_counts():
+    return {"main": 0, "tiebreaker": 0, "categories": {}}
+
+
+FULL_MAIN = 10
+FULL_TIEBREAKERS = 5
+CATEGORY_SIZE = 5
+
+
+def shortfalls(counts):
+    """What a level still needs, as short notes. [] means ready; empty levels say so."""
+    main, tb, cats = counts["main"], counts["tiebreaker"], counts.get("categories") or {}
+    if not main and not tb and not any(cats.values()):
+        return ["nothing loaded yet"]
+    out = []
+    if main != FULL_MAIN:
+        out.append(f"{main} of {FULL_MAIN} main questions")
+    if tb != FULL_TIEBREAKERS:
+        out.append(f"{tb} of {FULL_TIEBREAKERS} tiebreakers")
+    for cat in CATEGORIES:
+        n = cats.get(cat, 0)
+        if n and n != CATEGORY_SIZE:
+            out.append(f"{cat.capitalize()} {n} of {CATEGORY_SIZE}")
+    return out
+
+
+def combine(existing, new, replace=False):
+    """Counts after saving `new` on top of `existing` (or instead of it, with replace)."""
+    base = empty_counts() if replace else existing
+    cats = dict(base.get("categories") or {})
+    for k, v in (new.get("categories") or {}).items():
+        cats[k] = cats.get(k, 0) + v
+    return {"main": base["main"] + new["main"], "tiebreaker": base["tiebreaker"] + new["tiebreaker"], "categories": cats}
+
+
 def summarize(rows):
-    """{(week, difficulty): {"main": n, "tiebreaker": n}}"""
+    """{(week, difficulty): {"main": n, "tiebreaker": n, "categories": {category: n}}}
+    main/tiebreaker count the full round; categories count each category round."""
     out = {}
     for r in rows:
-        out.setdefault((r["week"], r["difficulty"]), {"main": 0, "tiebreaker": 0})[r["series"]] += 1
+        c = out.setdefault((r["week"], r["difficulty"]), empty_counts())
+        if r["series"] in ("main", "tiebreaker"):
+            c[r["series"]] += 1
+        if r.get("category") and r["series"] in ("main", "extra"):
+            c["categories"][r["category"]] = c["categories"].get(r["category"], 0) + 1
     return out
 
 
@@ -120,5 +192,5 @@ def save_questions(conn, rows, replace=False):
             for week, difficulty in summarize(rows):
                 conn.execute("DELETE FROM questions WHERE week = ? AND LOWER(difficulty) = ?", (week, difficulty))
         conn.executemany(
-            "INSERT INTO questions (question, answer, difficulty, week, series) VALUES (?, ?, ?, ?, ?)",
-            [(r["question"], r["answer"], r["difficulty"], r["week"], r["series"]) for r in rows])
+            "INSERT INTO questions (question, answer, difficulty, week, series, category) VALUES (?, ?, ?, ?, ?, ?)",
+            [(r["question"], r["answer"], r["difficulty"], r["week"], r["series"], r.get("category")) for r in rows])

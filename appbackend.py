@@ -20,7 +20,8 @@ import re
 import pytz
 
 from answer_check import is_correct, display_answer
-from questions_io import parse_questions, save_questions, summarize
+from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine,
+                          CATEGORIES, CATEGORIES_BY_DIFFICULTY)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("QUIZ_DB_PATH", os.path.join(BASE_DIR, "quiz.db"))
@@ -206,6 +207,11 @@ def init_db():
         )
     """)
     db.execute("CREATE INDEX IF NOT EXISTS games_user_week ON games (user_id, week, difficulty)")
+    # Category rounds: NULL category means the full round (and all older data).
+    for table in ("questions", "games", "scores"):
+        columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
+        if "category" not in columns:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN category TEXT")
     db.commit()
     db.close()
 
@@ -222,6 +228,47 @@ def week_start(week):
 
 def is_admin():
     return session.get("user_id") in ADMIN_USER_IDS
+
+
+def round_status(db, user_id, week, reg_level, difficulty):
+    """What this player can do at one level this week.
+    Rules: the full round (10 + tiebreakers) and the 5-question category rounds
+    overlap, so starting either kind closes the other for that level and week.
+    Category rounds can each be played once."""
+    allowed = reg_level not in ALLOWED_DIFFICULTIES_BY_LEVEL or difficulty in ALLOWED_DIFFICULTIES_BY_LEVEL[reg_level]
+    full_count = db.execute("SELECT COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? AND series = 'main'",
+                            (week, difficulty)).fetchone()[0]
+    cat_counts = dict(db.execute(
+        "SELECT category, COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+        "AND series IN ('main', 'extra') AND category IS NOT NULL GROUP BY category", (week, difficulty)).fetchall())
+    games = db.execute("SELECT category, finished FROM games WHERE user_id = ? AND week = ? AND difficulty = ?",
+                       (user_id, week, difficulty)).fetchall()
+    scores = db.execute("SELECT category FROM scores WHERE user_id = ? AND week = ? AND LOWER(difficulty) = ?",
+                        (user_id, week, difficulty)).fetchall()
+    played = {r["category"] for r in scores} | {g["category"] for g in games if g["finished"]}
+    started = {g["category"] for g in games}
+    any_category_started = any(c is not None for c in started | played)
+    full_started = None in started or None in played
+
+    def status(category, count):
+        if not allowed:
+            return "not_allowed"
+        if category in played:
+            return "played"
+        if category in started:
+            return "in_progress"
+        if category is None and any_category_started:
+            return "locked"
+        if category is not None and full_started:
+            return "locked"
+        return "open" if count else "no_questions"
+
+    return {
+        "difficulty": difficulty,
+        "full": {"status": status(None, full_count), "count": full_count},
+        "categories": [{"category": c, "status": status(c, cat_counts.get(c, 0)), "count": cat_counts.get(c, 0)}
+                       for c in CATEGORIES_BY_DIFFICULTY[difficulty]],
+    }
 
 
 def available_difficulties(db, week):
@@ -334,6 +381,7 @@ def game_state(game):
         "status": "success",
         "game_id": game["id"],
         "difficulty": game["difficulty"],
+        "category": game["category"],
         "week": game["week"],
         "main_count": game["main_count"],
         "tiebreaker_count": len(questions) - game["main_count"],
@@ -346,43 +394,59 @@ def game_state(game):
 def game_start():
     if "user_id" not in session:
         return jsonify({"status": "error", "message": "Not logged in"}), 401
-    difficulty = str(json_body().get("difficulty") or "").lower()
+    data = json_body()
+    difficulty = str(data.get("difficulty") or "").lower()
+    category = str(data.get("category") or "").lower() or None
     level = session.get("level")
     if difficulty not in DIFFICULTIES:
         return jsonify({"status": "error", "message": "Invalid difficulty"}), 400
-    if level in ALLOWED_DIFFICULTIES_BY_LEVEL and difficulty not in ALLOWED_DIFFICULTIES_BY_LEVEL[level]:
-        return jsonify({"status": "error", "message": "Your level can't play that difficulty"}), 403
+    if category is not None and category not in CATEGORIES_BY_DIFFICULTY[difficulty]:
+        return jsonify({"status": "error", "message": "That category isn't offered at this level"}), 400
 
     user_id, week = session["user_id"], get_current_week()
     db = get_db_connection()
     try:
-        if db.execute("SELECT 1 FROM scores WHERE user_id = ? AND LOWER(difficulty) = ? AND week = ?",
-                      (user_id, difficulty, week)).fetchone():
-            return jsonify({"status": "error", "message": "You've already played this level this week"}), 409
+        info = round_status(db, user_id, week, level, difficulty)
+        entry = info["full"] if category is None else next(c for c in info["categories"] if c["category"] == category)
+        st = entry["status"]
+        if st == "not_allowed":
+            return jsonify({"status": "error", "message": "Your level can't play that difficulty"}), 403
+        if st == "played":
+            return jsonify({"status": "error", "message": "You've already played this round this week"}), 409
+        if st == "locked":
+            msg = ("You've played category rounds at this level this week, so the full round is closed."
+                   if category is None else
+                   "You've played the full round at this level this week, so category rounds are closed.")
+            return jsonify({"status": "error", "message": msg}), 409
 
-        game = db.execute("SELECT * FROM games WHERE user_id = ? AND week = ? AND difficulty = ? "
-                          "ORDER BY id DESC LIMIT 1", (user_id, week, difficulty)).fetchone()
-        if game and game["finished"]:
-            return jsonify({"status": "error", "message": "You've already played this level this week"}), 409
-        if game:
+        if st == "in_progress":
             # Resuming (e.g. after a page refresh): the question that was showing counts as missed.
+            game = db.execute("SELECT * FROM games WHERE user_id = ? AND week = ? AND difficulty = ? AND category IS ? "
+                              "AND finished = 0 ORDER BY id DESC LIMIT 1",
+                              (user_id, week, difficulty, category)).fetchone()
             if game["phase"] in ("reading", "buzzed"):
                 resolve_current(db, game)
                 game = db.execute("SELECT * FROM games WHERE id = ?", (game["id"],)).fetchone()
             return jsonify(game_state(game))
 
-        rows = db.execute("SELECT question, answer, series FROM questions "
-                          "WHERE week = ? AND LOWER(difficulty) = ?", (week, difficulty)).fetchall()
+        if st == "no_questions":
+            return jsonify({"status": "error", "message": "No questions for this round this week yet"}), 404
+
+        if category is None:
+            rows = db.execute("SELECT question, answer, series FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+                              "AND series IN ('main', 'tiebreaker')", (week, difficulty)).fetchall()
+        else:
+            rows = db.execute("SELECT question, answer, 'main' AS series FROM questions WHERE week = ? "
+                              "AND LOWER(difficulty) = ? AND series IN ('main', 'extra') AND category = ?",
+                              (week, difficulty, category)).fetchall()
         main = [{"q": r["question"], "a": r["answer"], "tb": False} for r in rows if r["series"] == "main"]
         tbs = [{"q": r["question"], "a": r["answer"], "tb": True} for r in rows if r["series"] == "tiebreaker"]
-        if not main:
-            return jsonify({"status": "error", "message": "No questions for this level this week yet"}), 404
         random.shuffle(main)
         random.shuffle(tbs)
         cur = db.execute(
-            "INSERT INTO games (user_id, username, week, difficulty, questions, main_count) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (user_id, session.get("username"), week, difficulty, json.dumps(main + tbs), len(main)))
+            "INSERT INTO games (user_id, username, week, difficulty, category, questions, main_count) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (user_id, session.get("username"), week, difficulty, category, json.dumps(main + tbs), len(main)))
         db.commit()
         game = db.execute("SELECT * FROM games WHERE id = ?", (cur.lastrowid,)).fetchone()
         return jsonify(game_state(game))
@@ -407,8 +471,10 @@ def game_next():
             # Game over: record the score once.
             cur = db.execute("UPDATE games SET finished = 1 WHERE id = ? AND finished = 0", (game["id"],))
             if cur.rowcount:
-                db.execute("INSERT INTO scores (user_id, username, score, difficulty, week) VALUES (?, ?, ?, ?, ?)",
-                           (game["user_id"], game["username"], game["score"], game["difficulty"], game["week"]))
+                db.execute("INSERT INTO scores (user_id, username, score, difficulty, week, category) "
+                           "VALUES (?, ?, ?, ?, ?, ?)",
+                           (game["user_id"], game["username"], game["score"], game["difficulty"], game["week"],
+                            game["category"]))
             db.commit()
             results = json.loads(game["results"])
             summary = []
@@ -508,22 +574,27 @@ def leaderboard():
     current = get_current_week()
     week = request.args.get("week", type=int) or current
     week = min(max(week, 1), current)
+    category = (request.args.get("category") or "").lower()
+    category = category if category in CATEGORIES else None   # anything else means the full round
     db = get_db_connection()
     scores_by_difficulty = {}
 
     for diff in DIFFICULTIES:
+        if category is not None and category not in CATEGORIES_BY_DIFFICULTY[diff]:
+            scores_by_difficulty[diff] = None   # this category isn't offered at this level
+            continue
         scores = db.execute("""
             SELECT username, ROUND(MAX(score), 1) as score
             FROM scores
-            WHERE LOWER(difficulty) = ? AND week = ?
+            WHERE LOWER(difficulty) = ? AND week = ? AND category IS ?
             GROUP BY username
             ORDER BY score DESC
             LIMIT 10
-        """, (diff, week)).fetchall()
+        """, (diff, week, category)).fetchall()
         scores_by_difficulty[diff] = [dict(s) for s in scores]
 
     db.close()
-    return jsonify({"week": week, "scores": scores_by_difficulty})
+    return jsonify({"week": week, "category": category, "scores": scores_by_difficulty})
 
 
 @app.route("/leaderboard_weeks", methods=["GET"])
@@ -725,21 +796,16 @@ def session_user():
     return jsonify({"user_id": None, "username": None, "level": None}), 200
 
 
-@app.route("/played_levels", methods=["GET"])
-def played_levels():
+@app.route("/round_status", methods=["GET"])
+def round_status_route():
+    """Every round this player could play this week, and whether it's open."""
     if "user_id" not in session:
         return jsonify({"status": "error", "message": "Not logged in"}), 401
-
-    week = request.args.get('week', type=int) or get_current_week()
+    week = get_current_week()
     db = get_db_connection()
-    rows = db.execute(
-        "SELECT DISTINCT difficulty FROM scores WHERE user_id = ? AND week = ?",
-        (session["user_id"], week)
-    ).fetchall()
+    levels = [round_status(db, session["user_id"], week, session.get("level"), d) for d in DIFFICULTIES]
     db.close()
-
-    played_this_week = sorted({(row["difficulty"] or "").lower() for row in rows} - {""})
-    return jsonify({"status": "success", "played": played_this_week, "week_queried": week})
+    return jsonify({"status": "success", "week": week, "levels": levels})
 
 
 @app.route("/current_week", methods=["GET"])
@@ -763,17 +829,20 @@ def admin_only():
 
 
 def week_counts(db):
-    rows = db.execute("SELECT week, LOWER(difficulty) AS d, series, COUNT(*) AS n FROM questions "
-                      "GROUP BY week, LOWER(difficulty), series").fetchall()
+    """{(week, difficulty): {"main", "tiebreaker", "categories": {category: n}}} as in questions_io.summarize."""
+    rows = db.execute("SELECT week, LOWER(difficulty) AS d, series, category, COUNT(*) AS n FROM questions "
+                      "GROUP BY week, LOWER(difficulty), series, category").fetchall()
     counts = {}
     for r in rows:
         try:
             w = int(r["week"])
         except (TypeError, ValueError):
             continue
-        counts.setdefault((w, r["d"]), {"main": 0, "tiebreaker": 0})
+        c = counts.setdefault((w, r["d"]), empty_counts())
         if r["series"] in ("main", "tiebreaker"):
-            counts[(w, r["d"])][r["series"]] += r["n"]
+            c[r["series"]] += r["n"]
+        if r["category"] and r["series"] in ("main", "extra"):
+            c["categories"][r["category"]] = c["categories"].get(r["category"], 0) + r["n"]
     return counts
 
 
@@ -801,9 +870,14 @@ def admin_overview():
         "weeks": [{
             "week": w,
             "starts": week_start(w).strftime("%a %d %b %Y"),
-            "levels": {d: counts.get((w, d), {"main": 0, "tiebreaker": 0}) for d in DIFFICULTIES},
+            "levels": {d: level_status(counts.get((w, d), empty_counts())) for d in DIFFICULTIES},
         } for w in weeks],
     })
+
+
+def level_status(counts):
+    """Counts plus what's still missing ("short": [] means ready)."""
+    return dict(counts, short=shortfalls(counts))
 
 
 def _parse_request():
@@ -825,11 +899,16 @@ def admin_preview():
     db = get_db_connection()
     existing = week_counts(db)
     db.close()
-    groups = [{
-        "week": w, "difficulty": d, "starts": week_start(w).strftime("%a %d %b %Y"),
-        "main": c["main"], "tiebreaker": c["tiebreaker"],
-        "already_loaded": existing.get((w, d), {"main": 0, "tiebreaker": 0}),
-    } for (w, d), c in sorted(summarize(rows).items())]
+    replace = bool(data.get("replace"))
+    groups = []
+    for (w, d), c in sorted(summarize(rows).items()):
+        before = existing.get((w, d), empty_counts())
+        groups.append({
+            "week": w, "difficulty": d, "starts": week_start(w).strftime("%a %d %b %Y"),
+            "main": c["main"], "tiebreaker": c["tiebreaker"], "categories": c["categories"],
+            "already_loaded": before,
+            "after_save": level_status(combine(before, c, replace)),
+        })
     return jsonify({"status": "success", "rows": rows, "problems": problems, "groups": groups})
 
 
@@ -846,10 +925,13 @@ def admin_save():
     db = get_db_connection()
     try:
         save_questions(db, rows, replace=bool(data.get("replace")))
+        counts = week_counts(db)
     finally:
         db.close()
     log(f"Admin {session.get('username')} saved {len(rows)} questions")
-    return jsonify({"status": "success", "saved": len(rows)})
+    levels = [dict(level_status(counts.get((w, d), empty_counts())), week=w, difficulty=d)
+              for (w, d) in sorted(summarize(rows))]
+    return jsonify({"status": "success", "saved": len(rows), "levels": levels})
 
 
 @app.route("/admin/questions/list")
@@ -860,8 +942,9 @@ def admin_list():
     week = request.args.get("week", type=int)
     difficulty = (request.args.get("difficulty") or "").lower()
     db = get_db_connection()
-    rows = db.execute("SELECT question, answer, series FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
-                      "ORDER BY series DESC, rowid", (week, difficulty)).fetchall()
+    rows = db.execute("SELECT question, answer, series, category FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+                      "ORDER BY CASE series WHEN 'main' THEN 0 WHEN 'tiebreaker' THEN 1 ELSE 2 END, category, rowid",
+                      (week, difficulty)).fetchall()
     db.close()
     return jsonify({"status": "success", "questions": [dict(r) for r in rows]})
 

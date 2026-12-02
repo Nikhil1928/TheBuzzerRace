@@ -19,12 +19,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const difficultyMessage = document.getElementById('difficulty-screen-message');
   const weekLine = document.getElementById('week-line');
 
-  const allowedDifficultiesByLevel = {
-    "Novice": ["novice", "intermediate", "advanced"],
-    "Intermediate": ["intermediate", "advanced"],
-    "Advanced": ["advanced"]
-  };
-  const ALL_DIFFICULTIES = ["novice", "intermediate", "advanced"];
   const WORD_INTERVAL_MS = 343; // keep in step with WORD_INTERVAL in appbackend.py
   const BUZZ_SECONDS = 5;
   const ANSWER_SECONDS = 8;
@@ -156,28 +150,72 @@ document.addEventListener('DOMContentLoaded', () => {
     clearInterval(countdown);
   }
 
-  // --- Level picker ---
-  function setLevel(diff, enabled, status) {
-    const btn = document.getElementById(`diff-${diff}`);
-    btn.disabled = !enabled;
-    btn.querySelector('.level-status').textContent = status;
+  // --- Round picker ---
+  const LEVEL_NAMES = { novice: 'Novice', intermediate: 'Intermediate', advanced: 'Advanced' };
+  const CATEGORY_NAMES = { mythology: 'Mythology', history: 'History', language: 'Language', literature: 'Literature' };
+  const STATUS_TEXT = {
+    open: null,
+    in_progress: 'Continue',
+    played: 'Played',
+    locked: 'Closed',
+    no_questions: 'Not out yet',
+    not_allowed: 'Not open to you'
+  };
+
+  function roundButton(difficulty, category, info) {
+    const isFull = category === null;
+    const b = el('button', null, isFull ? 'round-full' : 'round-chip');
+    b.type = 'button';
+    const name = isFull ? 'Full round' : CATEGORY_NAMES[category];
+    b.appendChild(el('span', name, 'round-name'));
+    const note = STATUS_TEXT[info.status];
+    if (isFull) {
+      b.appendChild(el('span', note || '10 questions + tiebreakers', 'round-note'));
+    } else if (note) {
+      b.appendChild(el('span', note, 'round-note'));
+    }
+    const playable = info.status === 'open' || info.status === 'in_progress';
+    b.disabled = !playable;
+    b.dataset.status = info.status;
+    if (playable) b.addEventListener('click', () => setDifficulty(difficulty, category, b));
+    return b;
   }
 
-  function setUpDifficultyButtons(userRegLevel, availableThisWeek, playedThisWeek) {
-    const allowed = allowedDifficultiesByLevel[userRegLevel] || [];
-    ALL_DIFFICULTIES.forEach(diff => {
-      if (!allowed.includes(diff)) setLevel(diff, false, `Not open to ${userRegLevel} players`);
-      else if (playedThisWeek.includes(diff)) setLevel(diff, false, 'Played this week');
-      else if (!availableThisWeek.includes(diff)) setLevel(diff, false, 'No questions yet');
-      else setLevel(diff, true, 'Play');
-    });
+  function levelNote(level) {
+    const anyCat = level.categories.some(c => ['played', 'in_progress'].includes(c.status));
+    if (level.full.status === 'not_allowed') return 'Not open at your registration level.';
+    if (['played', 'in_progress'].includes(level.full.status)) return "You've played the full round, so this level's category rounds are closed this week.";
+    if (anyCat) return "You've started category rounds, so this level's full round is closed this week. Other categories are still open.";
+    return '';
+  }
 
-    const playable = allowed.filter(d => availableThisWeek.includes(d));
-    const remaining = playable.filter(d => !playedThisWeek.includes(d));
-    if (playable.length === 0) {
+  function renderLevels(levels) {
+    const box = document.getElementById('levels');
+    box.innerHTML = '';
+    let anyOpen = false, anyQuestions = false;
+    levels.forEach(level => {
+      const card = el('section', null, 'level-card');
+      card.dataset.level = level.difficulty;
+      if (level.full.status === 'not_allowed') card.classList.add('is-off');
+      const head = el('div', null, 'level-head');
+      head.appendChild(el('h2', LEVEL_NAMES[level.difficulty], 'level-name'));
+      card.appendChild(head);
+      card.appendChild(roundButton(level.difficulty, null, level.full));
+      const row = el('div', null, 'chip-row');
+      row.appendChild(el('span', 'Or a quick 5:', 'chip-label'));
+      level.categories.forEach(c => row.appendChild(roundButton(level.difficulty, c.category, c)));
+      card.appendChild(row);
+      const note = levelNote(level);
+      if (note) card.appendChild(el('p', note, 'level-note'));
+      box.appendChild(card);
+      const rounds = [level.full, ...level.categories];
+      if (rounds.some(r => ['open', 'in_progress'].includes(r.status))) anyOpen = true;
+      if (level.full.status !== 'not_allowed' && rounds.some(r => r.count > 0)) anyQuestions = true;
+    });
+    if (!anyQuestions) {
       showDifficultyMessage("This week's questions aren't out yet. Check back soon.");
-    } else if (remaining.length === 0) {
-      showDifficultyMessage("You've played every level open to you this week. New questions arrive on Monday.");
+    } else if (!anyOpen) {
+      showDifficultyMessage("You've played everything open to you this week. New questions arrive on Monday.");
     } else {
       showDifficultyMessage('');
     }
@@ -191,40 +229,37 @@ document.addEventListener('DOMContentLoaded', () => {
         window.location.href = "/login";
         return;
       }
-      const level = userData.level || "Novice";
       document.getElementById('greeting').textContent = `Welcome back, ${userData.username}!`;
 
-      const weekRes = await fetch('/current_week');
-      if (!weekRes.ok) throw new Error(`couldn't get the current week (${weekRes.status})`);
-      const weekData = await weekRes.json();
-      gameCurrentWeek = weekData.week;
-      weekLine.textContent = `It's week ${gameCurrentWeek}. Pick a level to play. Each one can be played once a week.`;
-
-      const playedRes = await fetch(`/played_levels?week=${gameCurrentWeek}`);
-      const playedData = playedRes.ok ? await playedRes.json() : { played: [] };
-
-      setUpDifficultyButtons(level, weekData.available || [], playedData.played || []);
+      const res = await fetch('/round_status');
+      if (res.status === 401) { window.location.href = '/login'; return; }
+      if (!res.ok) throw new Error(`couldn't load this week's rounds (${res.status})`);
+      const data = await res.json();
+      gameCurrentWeek = data.week;
+      weekLine.textContent = `It's week ${gameCurrentWeek}. Play the full round, or pick quick 5-question categories instead. Each can be played once a week.`;
+      renderLevels(data.levels);
       showScreen('difficulty-screen');
     } catch (err) {
       console.error("Error loading game settings:", err);
       showScreen('difficulty-screen');
-      ALL_DIFFICULTIES.forEach(d => setLevel(d, false, 'Unavailable'));
+      document.getElementById('levels').innerHTML = '';
       showDifficultyMessage(`The game couldn't load (${err.message}). Refresh the page to try again.`, true);
     }
   }
 
-  async function setDifficulty(difficulty) {
-    const btn = document.getElementById(`diff-${difficulty}`);
-    if (!btn || btn.disabled || gameCurrentWeek === null) return;
-    ALL_DIFFICULTIES.forEach(d => { document.getElementById(`diff-${d}`).disabled = true; });
-    btn.querySelector('.level-status').textContent = 'Starting…';
+  async function setDifficulty(difficulty, category, button) {
+    if (gameCurrentWeek === null) return;
+    document.querySelectorAll('#levels button').forEach(b => { b.disabled = true; });
+    if (button) button.querySelector('.round-name').textContent = 'Starting…';
 
     try {
-      const game = await postJSON('/game/start', { difficulty });
+      const game = await postJSON('/game/start', { difficulty, category });
       gameId = game.game_id;
       mainCount = game.main_count;
       tiebreakerCount = game.tiebreaker_count;
-      levelLabel.textContent = `${capitalise(difficulty)} level`;
+      levelLabel.textContent = category
+        ? `${capitalise(difficulty)} level, ${CATEGORY_NAMES[category]}`
+        : `${capitalise(difficulty)} level, full round`;
       summary.classList.add('hidden');
       gameCard.classList.remove('hidden');
       setScore(game.score);
@@ -245,7 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
       startButton.focus();
     } catch (err) {
       await initialise();
-      showDifficultyMessage(`The game couldn't start: ${err.message}.`, true);
+      showDifficultyMessage(`The round couldn't start: ${err.message}.`, true);
     }
   }
 
@@ -422,7 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
     summary.appendChild(list);
 
     const actions = el('div', null, 'summary-actions');
-    const again = el('button', 'Choose another level', 'btn');
+    const again = el('button', 'Choose another round', 'btn');
     again.type = 'button';
     again.addEventListener('click', () => {
       summary.classList.add('hidden');
@@ -456,10 +491,6 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault(); // stops the focused button also getting "clicked"
       handleBuzz();
     }
-  });
-
-  ALL_DIFFICULTIES.forEach(level => {
-    document.getElementById(`diff-${level}`).addEventListener('click', () => setDifficulty(level));
   });
 
   initialise();

@@ -1,5 +1,9 @@
 document.addEventListener('DOMContentLoaded', () => {
   const LEVELS = ['novice', 'intermediate', 'advanced'];
+  const CAT_SHORT = { mythology: 'Myth', history: 'Hist', language: 'Lang', literature: 'Lit' };
+  const CAT_NAME = { mythology: 'Mythology', history: 'History', language: 'Language', literature: 'Literature' };
+  const catTotal = c => Object.values(c.categories || {}).reduce((a, b) => a + b, 0);
+  const catList = (cats, names) => Object.entries(cats || {}).map(([k, v]) => `${names[k] || k} ${v}`).join(', ');
   const weekInput = document.getElementById('week-input');
   const weekDate = document.getElementById('week-date');
   const pasteBox = document.getElementById('paste-box');
@@ -10,6 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const message = document.getElementById('message');
   const problemsList = document.getElementById('problems');
   const preview = document.getElementById('preview');
+  const saveSummary = document.getElementById('save-summary');
   const viewer = document.getElementById('viewer');
   let weeks = [];
   let currentWeek = null;
@@ -36,6 +41,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (text !== undefined && text !== null) e.textContent = text;
     if (className) e.className = className;
     return e;
+  }
+
+  // One line saying whether a level is ready to play, from the server's "short" list.
+  function statusLine(short, tag = 'div') {
+    return short.length
+      ? el(tag, `Needs: ${short.join('; ')}`, 'status-short')
+      : el(tag, 'Ready', 'status-ready');
   }
 
   function setMessage(text, kind = '') {
@@ -67,10 +79,11 @@ document.addEventListener('DOMContentLoaded', () => {
       LEVELS.forEach(level => {
         const c = w.levels[level];
         const td = el('td');
-        if (c.main === 0 && c.tiebreaker === 0) {
+        if (c.main === 0 && c.tiebreaker === 0 && catTotal(c) === 0) {
           td.appendChild(el('span', w.week >= currentWeek ? 'none yet' : '—', w.week >= currentWeek ? 'missing' : 'muted'));
         } else {
           td.appendChild(el('span', `${c.main} + ${c.tiebreaker} tb`));
+          if (catTotal(c)) td.appendChild(el('div', catList(c.categories, CAT_SHORT), 'cell-cats'));
           const view = el('button', 'View', 'link');
           view.type = 'button';
           view.addEventListener('click', () => viewQuestions(w.week, level));
@@ -79,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
           del.addEventListener('click', () => deleteQuestions(w.week, level, c));
           td.appendChild(view);
           td.appendChild(del);
+          if (w.week >= currentWeek) td.appendChild(statusLine(c.short));
         }
         tr.appendChild(td);
       });
@@ -105,7 +119,9 @@ document.addEventListener('DOMContentLoaded', () => {
     list.innerHTML = '';
     data.questions.forEach(q => {
       const li = el('li');
-      if (q.series === 'tiebreaker') li.appendChild(el('span', 'Tiebreaker ', 'tag'));
+      if (q.series === 'tiebreaker') li.appendChild(el('span', 'Tiebreaker', 'tag'));
+      if (q.series === 'extra') li.appendChild(el('span', 'Category only', 'tag tag-quiet'));
+      if (q.category) li.appendChild(el('span', CAT_NAME[q.category] || q.category, 'tag tag-cat'));
       li.appendChild(el('span', q.question));
       li.appendChild(el('div', `Answer: ${q.answer}`, 'answer'));
       list.appendChild(li);
@@ -117,8 +133,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('viewer-close').addEventListener('click', () => viewer.classList.add('hidden'));
 
   async function deleteQuestions(week, level, counts) {
-    const total = counts.main + counts.tiebreaker;
-    if (!window.confirm(`Delete all ${total} ${level} questions for week ${week}? This can't be undone.`)) return;
+    if (!window.confirm(`Delete every ${level} question for week ${week}, including its category rounds? This can't be undone.`)) return;
     try {
       const data = await api('/admin/questions/delete', { week, difficulty: level });
       setMessage(`Deleted ${data.deleted} questions from week ${week} ${level}.`, 'ok');
@@ -153,6 +168,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function check() {
     problemsList.innerHTML = '';
+    saveSummary.innerHTML = '';
+    saveSummary.classList.add('hidden');
     preview.classList.add('hidden');
     invalidate();
     setMessage('Checking…');
@@ -171,8 +188,9 @@ document.addEventListener('DOMContentLoaded', () => {
     data.groups.forEach(g => {
       const li = el('li');
       li.appendChild(el('strong', `Week ${g.week} ${g.difficulty}`));
-      li.appendChild(el('span', ` (starts ${g.starts}): ${g.main} main + ${g.tiebreaker} tiebreaker`));
-      const had = g.already_loaded.main + g.already_loaded.tiebreaker;
+      li.appendChild(el('span', ` (starts ${g.starts}): full round ${g.main} main + ${g.tiebreaker} tiebreaker`));
+      if (Object.keys(g.categories || {}).length) li.appendChild(el('span', `; category rounds: ${catList(g.categories, CAT_NAME)}`));
+      const had = g.already_loaded.main + g.already_loaded.tiebreaker + catTotal(g.already_loaded);
       if (had) {
         const note = replaceBox.checked
           ? ` — will replace the ${had} already loaded`
@@ -180,10 +198,9 @@ document.addEventListener('DOMContentLoaded', () => {
         li.appendChild(el('span', note, replaceBox.checked ? 'note' : 'warn'));
         if (!replaceBox.checked) warnings++;
       }
-      if (g.main === 0) {
-        li.appendChild(el('span', ' — no main questions, so this level won\'t be playable', 'warn'));
-        warnings++;
-      }
+      const after = g.after_save.short;
+      li.appendChild(el('span', ' — after saving: '));
+      li.appendChild(statusLine(after, 'span'));
       groups.appendChild(li);
     });
 
@@ -191,7 +208,7 @@ document.addEventListener('DOMContentLoaded', () => {
     tbody.innerHTML = '';
     data.rows.forEach((r, i) => {
       const tr = el('tr');
-      [i + 1, r.week, r.difficulty, r.series, r.question, r.answer].forEach(v => tr.appendChild(el('td', String(v))));
+      [i + 1, r.week, r.difficulty, r.series, r.category ? CAT_NAME[r.category] : '', r.question, r.answer].forEach(v => tr.appendChild(el('td', String(v))));
       tbody.appendChild(tr);
     });
     if (data.rows.length) preview.classList.remove('hidden');
@@ -221,6 +238,15 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       setMessage(`✅ Saved ${data.saved} questions.`, 'ok');
+      // Stays on screen until the next Check, so it's clear what each level still needs.
+      saveSummary.innerHTML = '';
+      (data.levels || []).forEach(l => {
+        const li = el('li');
+        li.appendChild(el('strong', `Week ${l.week} ${l.difficulty}: `));
+        li.appendChild(statusLine(l.short, 'span'));
+        saveSummary.appendChild(li);
+      });
+      saveSummary.classList.toggle('hidden', !saveSummary.children.length);
       pasteBox.value = '';
       fileInput.value = '';
       replaceBox.checked = false;

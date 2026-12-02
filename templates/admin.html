@@ -25,8 +25,9 @@
   <section class="panel">
     <h2>Add a batch</h2>
     <ol class="admin-steps">
-      <li>In your spreadsheet, put one question per row with these columns: <strong>question</strong>, <strong>answer</strong>, <strong>level</strong> (novice, intermediate or advanced), <strong>type</strong> (main or tiebreaker).</li>
-      <li>Copy the rows and paste them below, or choose a CSV file. A header row is fine, and old CSVs with a week column work too.</li>
+      <li>Write one question per line: <strong>question, answer, level, type, category</strong>. You can type them here, paste rows from a spreadsheet, or choose a CSV file.</li>
+      <li><strong>Type</strong>: <code>main</code> (one of the full round's 10), <code>tiebreaker</code> (one of its 5 tiebreakers) or <code>extra</code> (only in a category round). Leave it out and it counts as main.</li>
+      <li><strong>Category</strong> (optional for main): <code>mythology</code>, <code>history</code>, <code>language</code>, or <code>literature</code> for advanced. It also puts the question in that category's quick 5. Extra questions need one; tiebreakers don't take one.</li>
       <li>Check the week, click <strong>Check</strong>, then <strong>Save</strong>.</li>
     </ol>
 
@@ -36,14 +37,14 @@
       <span id="week-date" class="muted"></span>
     </div>
 
-    <textarea id="paste-box" class="input" rows="10" placeholder="Paste rows here, for example:&#10;This planet is third from the Sun	{Earth/Terra}	novice	main"></textarea>
+    <textarea id="paste-box" class="input" rows="10" placeholder="For example:&#10;Who stole fire from the gods?, Prometheus, novice, main, mythology&#10;Who was Jupiter's wife?, Juno, novice, extra, mythology&#10;Who founded Rome?, Romulus, novice, main"></textarea>
 
     <div class="row">
       <label for="file-input">Or choose a CSV file</label>
       <input type="file" id="file-input" accept=".csv,.tsv,.txt,text/csv">
     </div>
 
-    <label class="checkbox"><input type="checkbox" id="replace-box"> Replace the questions already loaded for these weeks and levels</label>
+    <label class="checkbox"><input type="checkbox" id="replace-box"> Replace everything already loaded for these weeks and levels (full round and categories)</label>
 
     <div class="buttons">
       <button type="button" id="check-btn" class="btn btn-quiet">Check</button>
@@ -52,12 +53,13 @@
 
     <div id="message" class="message" role="status"></div>
     <ul id="problems" class="problems"></ul>
+    <ul id="save-summary" class="groups hidden"></ul>
     <div id="preview" class="hidden">
       <h3>What will be saved</h3>
       <ul id="groups" class="groups"></ul>
       <div class="table-wrap">
         <table id="rows-table">
-          <thead><tr><th>#</th><th>Week</th><th>Level</th><th>Type</th><th>Question</th><th>Answer</th></tr></thead>
+          <thead><tr><th>#</th><th>Week</th><th>Level</th><th>Type</th><th>Category</th><th>Question</th><th>Answer</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -70,7 +72,7 @@
       <li><code>{Earth/Terra}</code> accepts either word.</li>
       <li><code>Pacific (Ocean)</code> accepts "Pacific" or "Pacific Ocean".</li>
       <li>Small typos are forgiven automatically.</li>
-      <li>The game uses every main question for a level, then the tiebreakers. Ten main questions and a few tiebreakers works well.</li>
+      <li>The full round uses a level's 10 main questions, then its 5 tiebreakers. Each category round uses the 5 questions tagged with that category.</li>
     </ul>
   </section>
 {% endblock %}
