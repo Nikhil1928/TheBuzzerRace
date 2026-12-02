@@ -1,41 +1,16 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Leaderboard</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles_leaderboard.css', v=2) }}">
-</head>
-<body>
-
-  <div class="header-box">
-    <h2>Leaderboard</h2>
+{% extends "base.html" %}
+{% block title %}Leaderboard – The Buzzer Race{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1 class="title-on-blue">Leaderboard</h1>
+    <label class="week-picker" for="weekSelector">Week
+      <select id="weekSelector" class="input"></select>
+    </label>
   </div>
-
-  <!-- 🔽 Week Selector -->
-  <div class="leaderboard-header">
-    <label for="weekSelector" class="week-label">Select Week:</label>
-    <select id="weekSelector" class="week-dropdown"></select>
+  <div id="leaderboard-container" class="boards">
+    <section class="board board-novice"><h2>Novice</h2><ol id="novice-entries"></ol></section>
+    <section class="board board-intermediate"><h2>Intermediate</h2><ol id="intermediate-entries"></ol></section>
+    <section class="board board-advanced"><h2>Advanced</h2><ol id="advanced-entries"></ol></section>
   </div>
-
-  <div id="leaderboard-container" class="leaderboard-error">
-    <div class="leaderboard-row">
-      <div class="leaderboard-column">
-        <h3>Novice</h3>
-        <div class="leaderboard-entries" id="novice-entries"></div>
-      </div>
-      <div class="leaderboard-column">
-        <h3>Intermediate</h3>
-        <div class="leaderboard-entries" id="intermediate-entries"></div>
-      </div>
-      <div class="leaderboard-column">
-        <h3>Advanced</h3>
-        <div class="leaderboard-entries" id="advanced-entries"></div>
-      </div>
-    </div>
-  </div>
-
-  <button id="homeBtn" class="footer-button" type="button">Back to Home</button>
-  <script src="{{ url_for('static', filename='leaderboard.js', v=2) }}"></script>
-</body>
-</html>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='leaderboard.js', v=3) }}"></script>{% endblock %}

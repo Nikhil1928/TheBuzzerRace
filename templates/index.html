@@ -1,55 +1,48 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles.css', v=2) }}">
-  <meta name="csrf-token" content="{{ csrf_token() }}">
-</head>
-<body>
-
-  <!-- 🎮 DIFFICULTY SELECTION -->
-  <div id="difficulty-screen" class="game-screen hidden">
-    <h2 class="header-title">Select Difficulty</h2>
-    <div class="difficulty-buttons">
-      <button type="button" id="diff-novice" class="difficulty-btn novice" data-level="novice">Novice</button>
-      <button type="button" id="diff-intermediate" class="difficulty-btn intermediate" data-level="intermediate">Intermediate</button>
-      <button type="button" id="diff-advanced" class="difficulty-btn advanced" data-level="advanced">Advanced</button>
+{% extends "base.html" %}
+{% block title %}Play – The Buzzer Race{% endblock %}
+{% block page_class %}page-game{% endblock %}
+{% block content %}
+  <!-- Level picker -->
+  <section id="difficulty-screen" class="hidden">
+    <h1 class="title-on-blue" id="greeting">Choose a level</h1>
+    <p class="intro-on-blue" id="week-line"></p>
+    <div class="levels">
+      <button type="button" id="diff-novice" class="level" disabled><span class="level-name">Novice</span><span class="level-status"></span></button>
+      <button type="button" id="diff-intermediate" class="level" disabled><span class="level-name">Intermediate</span><span class="level-status"></span></button>
+      <button type="button" id="diff-advanced" class="level" disabled><span class="level-name">Advanced</span><span class="level-status"></span></button>
     </div>
-    <div id="difficulty-screen-message" class="info-message" role="status"></div>
-    <nav class="screen-links">
-      <a href="{{ url_for('landing') }}">Home</a>
-      <a href="{{ url_for('leaderboard_page') }}">Leaderboard</a>
-      {% if is_admin %}<a href="{{ url_for('admin_questions_page') }}">Add questions</a>{% endif %}
-      <button type="button" id="logoutBtn" class="link-button">Log out</button>
-    </nav>
-  </div>
+    <div id="difficulty-screen-message" class="screen-message" role="status"></div>
+  </section>
 
-  <!-- 🎯 GAME SCREEN -->
-  <div id="game" class="game-screen hidden">
-    <div class="game-card">
-      <div class="game-info-bar">
-        <div id="score">Score: 0</div>
-        <div id="questionNumber">Question 1 of 10</div>
+  <!-- Game -->
+  <section id="game" class="hidden">
+    <div class="game-card" id="game-card">
+      <h1 class="game-title" id="questionNumber">Question 1 of 10</h1>
+      <p class="game-sub"><span id="level-label"></span><span class="score" id="score">Score 0.0</span></p>
+
+      <div class="timer" aria-hidden="true">
+        <div class="timer-track"><div class="timer-fill" id="timer-fill"></div></div>
+        <div class="timer-label"><span id="timer-text"></span><span id="timer-seconds"></span></div>
       </div>
 
-      <div id="question" class="question-box"></div>
+      <div id="question" class="question-text" aria-live="polite"></div>
 
-      <div class="buzz-section">
-        <button type="button" id="buzzButton" class="buzz-button">Buzz</button>
-        <div id="timerDisplay" class="timer-text"></div>
+      <div id="result" class="result" role="status"></div>
+
+      <div class="controls">
+        <button type="button" id="startButton" class="btn btn-wide">Start question 1</button>
+        <button type="button" id="buzzButton" class="buzz hidden">Buzz</button>
+        <div class="answer-row hidden" id="answer-row">
+          <input type="text" id="answerInput" class="input" placeholder="Type your answer" autocomplete="off" aria-label="Your answer">
+          <button type="button" id="submitAnswer" class="btn">Submit</button>
+        </div>
+        <button type="button" id="nextButton" class="btn btn-wide hidden">Next question</button>
       </div>
 
-      <div class="answer-section hidden">
-        <input type="text" id="answerInput" class="form-input" placeholder="Type your answer here" autocomplete="off" />
-        <button type="button" id="submitAnswer" class="submit-button">Submit Answer</button>
-      </div>
-
-      <div id="result" class="result-box" role="status"></div>
+      <p class="keys-hint"><kbd>Space</kbd> buzzes and <kbd>Enter</kbd> submits or moves on.</p>
     </div>
-  </div>
 
-  <script src="{{ url_for('static', filename='script.js', v=2) }}"></script>
-</body>
-</html>
+    <div id="summary" class="panel hidden"></div>
+  </section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='script.js', v=3) }}"></script>{% endblock %}

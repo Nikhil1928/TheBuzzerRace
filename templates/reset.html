@@ -1,20 +1,22 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Reset Password – The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles_reset.css', v=2) }}">
-</head>
-<body>
-  <h1>Reset Your Password</h1>
-  <form id="reset-form" novalidate>
-    <input type="password" id="new-password" placeholder="New Password (6+ characters)" autocomplete="new-password" required>
-    <button type="submit" id="reset-button">Reset</button>
-  </form>
-  <p id="reset-status" role="status"></p>
-  <p><a href="{{ url_for('login_page') }}">Back to login</a></p>
-
-  <script src="{{ url_for('static', filename='reset.js', v=2) }}"></script>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}Choose a new password – The Buzzer Race{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
+{% block content %}
+  <h1 class="title-on-blue">Choose a new password</h1>
+  <p class="intro-on-blue">Pick something you'll remember, at least 6 characters long.</p>
+  <section class="panel">
+    <form id="reset-form" class="form" novalidate>
+      <div class="field">
+        <label for="new-password">New password</label>
+        <input type="password" id="new-password" class="input" autocomplete="new-password" required>
+        <span class="field-note">At least 6 characters.</span>
+      </div>
+      <div id="reset-status" class="message" role="status"></div>
+      <button type="submit" id="reset-button" class="btn btn-block">Save new password</button>
+    </form>
+    <div class="form-links">
+      <a href="{{ url_for('login_page') }}">Back to log in</a>
+    </div>
+  </section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='reset.js', v=3) }}"></script>{% endblock %}

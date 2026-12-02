@@ -23,12 +23,17 @@ document.addEventListener("DOMContentLoaded", () => {
       form.split(/[_\W]+/).filter(Boolean).some(p => BAD_WORDS_WHOLE.includes(p)));
   }
 
+  function say(text, kind) {
+    errorBox.textContent = text;
+    errorBox.className = "message" + (kind ? " is-" + kind : "");
+  }
+
   function getCSRFToken() {
     return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
   }
 
   document.getElementById("register-username").addEventListener("input", e => {
-    warningBox.textContent = containsBadWord(e.target.value.trim()) ? "🚫 This username contains inappropriate content." : "";
+    warningBox.textContent = containsBadWord(e.target.value.trim()) ? "Please choose a different username." : "";
   });
 
   form.addEventListener("submit", async (e) => {
@@ -39,24 +44,25 @@ document.addEventListener("DOMContentLoaded", () => {
     const level = document.getElementById("register-level").value;
 
     if (!username || !password || !email || !level) {
-      errorBox.textContent = "All fields are required.";
+      say("Fill in every field.", "error");
       return;
     }
     if (!/^[A-Za-z0-9_]{3,28}$/.test(username)) {
-      errorBox.textContent = "Username must be 3–28 letters, numbers or underscores.";
+      say("Usernames are 3–28 letters, numbers or underscores.", "error");
       return;
     }
     if (password.length < 6) {
-      errorBox.textContent = "Password must be at least 6 characters.";
+      say("Use at least 6 characters for your password.", "error");
       return;
     }
     if (containsBadWord(username)) {
-      errorBox.textContent = "That username is inappropriate.";
+      say("Please choose a different username.", "error");
       return;
     }
 
     registerBtn.disabled = true;
-    errorBox.textContent = "";
+    registerBtn.textContent = "Creating account…";
+    say("");
     try {
       const res = await fetch("/register", {
         method: "POST",
@@ -66,14 +72,15 @@ document.addEventListener("DOMContentLoaded", () => {
       let data = {};
       try { data = await res.json(); } catch (err) { /* non-JSON */ }
       if (data.status === "success") {
-        errorBox.textContent = "📧 Registration successful. Check your email (and spam folder) for the confirmation link.";
+        say("Account created. Check your email (and spam folder) for the confirmation link.", "ok");
         form.reset();
       } else {
-        errorBox.textContent = data.message || "Registration failed.";
+        say(data.message || "Registration failed.", "error");
       }
     } catch (err) {
-      errorBox.textContent = "Couldn't reach the server. Please try again.";
+      say("Couldn't reach the server. Check your connection and try again.", "error");
     }
     registerBtn.disabled = false;
+    registerBtn.textContent = "Create account";
   });
 });

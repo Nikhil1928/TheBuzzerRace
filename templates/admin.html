@@ -1,95 +1,77 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Add questions – The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles_admin.css', v=2) }}">
-  <meta name="csrf-token" content="{{ csrf_token() }}">
-</head>
-<body>
-  <header class="admin-header">
-    <h1>Add questions</h1>
-    <nav>
-      <a href="{{ url_for('game') }}">Game</a>
-      <a href="{{ url_for('leaderboard_page') }}">Leaderboard</a>
-    </nav>
-  </header>
+{% extends "base.html" %}
+{% block title %}Add questions – The Buzzer Race{% endblock %}
+{% block content %}
+  <div class="page-head"><h1 class="title-on-blue">Add questions</h1></div>
+  <section class="panel">
+    <h2>Weeks</h2>
+    <p class="muted">It's <strong>week <span id="current-week">…</span></strong> now. Each week starts Monday at midnight, US Central time. Load future weeks any time and they go live on their own.</p>
+    <div class="table-wrap weeks-scroll">
+      <table id="weeks-table">
+        <thead>
+          <tr><th>Week</th><th>Starts</th><th>Novice</th><th>Intermediate</th><th>Advanced</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="viewer" class="viewer hidden">
+      <div class="viewer-head">
+        <h3 id="viewer-title"></h3>
+        <button type="button" id="viewer-close" class="btn btn-quiet">Close</button>
+      </div>
+      <ol id="viewer-list"></ol>
+    </div>
+  </section>
 
-  <main>
-    <section class="panel">
-      <h2>Weeks</h2>
-      <p class="hint">It's <strong>week <span id="current-week">…</span></strong> now. Each week starts Monday at midnight (US Central). Load future weeks any time and they'll go live on their own.</p>
+  <section class="panel">
+    <h2>Add a batch</h2>
+    <ol class="admin-steps">
+      <li>In your spreadsheet, put one question per row with these columns: <strong>question</strong>, <strong>answer</strong>, <strong>level</strong> (novice, intermediate or advanced), <strong>type</strong> (main or tiebreaker).</li>
+      <li>Copy the rows and paste them below, or choose a CSV file. A header row is fine, and old CSVs with a week column work too.</li>
+      <li>Check the week, click <strong>Check</strong>, then <strong>Save</strong>.</li>
+    </ol>
+
+    <div class="row">
+      <label for="week-input">Week</label>
+      <input type="number" id="week-input" class="input" min="1" step="1">
+      <span id="week-date" class="muted"></span>
+    </div>
+
+    <textarea id="paste-box" class="input" rows="10" placeholder="Paste rows here, for example:&#10;This planet is third from the Sun	{Earth/Terra}	novice	main"></textarea>
+
+    <div class="row">
+      <label for="file-input">Or choose a CSV file</label>
+      <input type="file" id="file-input" accept=".csv,.tsv,.txt,text/csv">
+    </div>
+
+    <label class="checkbox"><input type="checkbox" id="replace-box"> Replace the questions already loaded for these weeks and levels</label>
+
+    <div class="buttons">
+      <button type="button" id="check-btn" class="btn btn-quiet">Check</button>
+      <button type="button" id="save-btn" class="btn" disabled>Save</button>
+    </div>
+
+    <div id="message" class="message" role="status"></div>
+    <ul id="problems" class="problems"></ul>
+    <div id="preview" class="hidden">
+      <h3>What will be saved</h3>
+      <ul id="groups" class="groups"></ul>
       <div class="table-wrap">
-        <table id="weeks-table">
-          <thead>
-            <tr><th>Week</th><th>Starts</th><th>Novice</th><th>Intermediate</th><th>Advanced</th></tr>
-          </thead>
+        <table id="rows-table">
+          <thead><tr><th>#</th><th>Week</th><th>Level</th><th>Type</th><th>Question</th><th>Answer</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <div id="viewer" class="viewer hidden">
-        <div class="viewer-head">
-          <h3 id="viewer-title"></h3>
-          <button type="button" id="viewer-close" class="secondary">Close</button>
-        </div>
-        <ol id="viewer-list"></ol>
-      </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="panel">
-      <h2>Add a batch</h2>
-      <ol class="steps">
-        <li>In your spreadsheet, put one question per row with these columns: <strong>question</strong>, <strong>answer</strong>, <strong>level</strong> (novice / intermediate / advanced), <strong>type</strong> (main / tiebreaker).</li>
-        <li>Select the rows, copy, and paste them below. You can also choose a CSV file. A header row is fine, and old CSVs with a week column work too.</li>
-        <li>Pick the week, click <strong>Check</strong>, then <strong>Save</strong>.</li>
-      </ol>
-
-      <div class="field-row">
-        <label for="week-input">Week</label>
-        <input type="number" id="week-input" min="1" step="1">
-        <span id="week-date" class="hint"></span>
-      </div>
-
-      <textarea id="paste-box" rows="10" placeholder="Paste rows here, e.g.&#10;This planet is third from the Sun	{Earth/Terra}	novice	main"></textarea>
-
-      <div class="field-row">
-        <label for="file-input" class="file-label">Or choose a CSV file</label>
-        <input type="file" id="file-input" accept=".csv,.tsv,.txt,text/csv">
-      </div>
-
-      <label class="checkbox"><input type="checkbox" id="replace-box"> Replace the questions already loaded for these weeks and levels</label>
-
-      <div class="buttons">
-        <button type="button" id="check-btn">Check</button>
-        <button type="button" id="save-btn" disabled>Save</button>
-      </div>
-
-      <div id="message" class="message" role="status"></div>
-      <ul id="problems" class="problems"></ul>
-      <div id="preview" class="hidden">
-        <h3>What will be saved</h3>
-        <ul id="groups" class="groups"></ul>
-        <div class="table-wrap">
-          <table id="rows-table">
-            <thead><tr><th>#</th><th>Week</th><th>Level</th><th>Type</th><th>Question</th><th>Answer</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>Answer tips</h2>
-      <ul class="hint">
-        <li><code>{Earth/Terra}</code> accepts either word.</li>
-        <li><code>Pacific (Ocean)</code> accepts "Pacific" or "Pacific Ocean".</li>
-        <li>Small typos are forgiven automatically.</li>
-        <li>The game uses every main question for a level, then the tiebreakers. Ten main and a few tiebreakers works well.</li>
-      </ul>
-    </section>
-  </main>
-
-  <script src="{{ url_for('static', filename='admin.js', v=2) }}"></script>
-</body>
-</html>
+  <section class="panel">
+    <h2>Writing answers</h2>
+    <ul class="muted">
+      <li><code>{Earth/Terra}</code> accepts either word.</li>
+      <li><code>Pacific (Ocean)</code> accepts "Pacific" or "Pacific Ocean".</li>
+      <li>Small typos are forgiven automatically.</li>
+      <li>The game uses every main question for a level, then the tiebreakers. Ten main questions and a few tiebreakers works well.</li>
+    </ul>
+  </section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=3) }}"></script>{% endblock %}

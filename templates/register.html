@@ -1,34 +1,41 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Register – The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles.css', v=2) }}">
-  <meta name="csrf-token" content="{{ csrf_token() }}">
-</head>
-<body>
-  <div class="centered-screen">
-    <h1 class="header-title">Create Your Account</h1>
-    <form id="register-form" novalidate>
-      <input type="text" id="register-username" class="form-input" placeholder="Username" autocomplete="username" maxlength="28" required>
-      <div id="username-warning" class="warning-text"></div>
-      <input type="email" id="register-email" class="form-input" placeholder="Email" autocomplete="email" required>
-      <input type="password" id="register-password" class="form-input" placeholder="Password (6+ characters)" autocomplete="new-password" required>
-      <select id="register-level" class="form-input" required>
-        <option value="">Select Level</option>
-        <option value="Novice">Novice</option>
-        <option value="Intermediate">Intermediate</option>
-        <option value="Advanced">Advanced</option>
-      </select>
-      <div id="register-error" class="error-message" role="status"></div>
-      <button type="submit" id="registerBtn">Register</button>
+{% extends "base.html" %}
+{% block title %}Create an account – The Buzzer Race{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
+{% block content %}
+  <h1 class="title-on-blue">Join the race</h1>
+  <p class="intro-on-blue">Make an account to play each week and get your name on the leaderboard.</p>
+  <section class="panel">
+    <form id="register-form" class="form" novalidate>
+      <div class="field">
+        <label for="register-username">Username</label>
+        <input type="text" id="register-username" class="input" autocomplete="username" maxlength="28" required>
+        <span class="field-note">3–28 letters, numbers or underscores. Shown on the leaderboard.</span>
+        <span id="username-warning" class="field-warning"></span>
+      </div>
+      <div class="field">
+        <label for="register-email">Email</label>
+        <input type="email" id="register-email" class="input" autocomplete="email" required>
+      </div>
+      <div class="field">
+        <label for="register-password">Password</label>
+        <input type="password" id="register-password" class="input" autocomplete="new-password" required>
+        <span class="field-note">At least 6 characters.</span>
+      </div>
+      <div class="field">
+        <label for="register-level">Level</label>
+        <select id="register-level" class="input" required>
+          <option value="">Choose a level</option>
+          <option value="Novice">Novice: can play all three levels</option>
+          <option value="Intermediate">Intermediate: can play intermediate and advanced</option>
+          <option value="Advanced">Advanced: can play advanced only</option>
+        </select>
+      </div>
+      <div id="register-error" class="message" role="status"></div>
+      <button type="submit" id="registerBtn" class="btn btn-block">Create account</button>
     </form>
-    <nav class="screen-links">
+    <div class="form-links">
       <a href="{{ url_for('login_page') }}">Already registered? Log in</a>
-      <a href="{{ url_for('landing') }}">Home</a>
-    </nav>
-  </div>
-  <script src="{{ url_for('static', filename='register.js', v=2) }}"></script>
-</body>
-</html>
+    </div>
+  </section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='register.js', v=3) }}"></script>{% endblock %}

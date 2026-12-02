@@ -100,7 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function viewQuestions(week, level) {
     const data = await api(`/admin/questions/list?week=${week}&difficulty=${level}`);
-    document.getElementById('viewer-title').textContent = `Week ${week} · ${level}`;
+    document.getElementById('viewer-title').textContent = `Week ${week}, ${level}`;
     const list = document.getElementById('viewer-list');
     list.innerHTML = '';
     data.questions.forEach(q => {

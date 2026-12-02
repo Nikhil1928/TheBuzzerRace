@@ -1,0 +1,53 @@
+{% from "_buzzer.html" import buzzer %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}The Buzzer Race{% endblock %}</title>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/lexend-latin-700-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='site.css', v=4) }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v=4) }}" type="image/svg+xml">
+  <meta name="theme-color" content="#480080">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+</head>
+<body>
+  {% set page = request.endpoint %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{{ url_for('landing') }}" aria-label="The Buzzer Race, home">
+        {{ buzzer("brand-buzzer") }}
+        <span class="brand-bar" aria-hidden="true"></span>
+        <span class="brand-text">The Buzzer Race</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="{{ url_for('game') }}" {% if page == 'game' %}aria-current="page"{% endif %}>Play</a>
+        <a href="{{ url_for('leaderboard_page') }}" {% if page == 'leaderboard_page' %}aria-current="page"{% endif %}>Leaderboard</a>
+        {% if nav_is_admin %}
+          <a href="{{ url_for('admin_questions_page') }}" {% if page == 'admin_questions_page' %}aria-current="page"{% endif %}>Add questions</a>
+        {% endif %}
+        {% if nav_username %}
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="nav-button" title="Signed in as {{ nav_username }}">Log out</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('login_page') }}" {% if page == 'login_page' %}aria-current="page"{% endif %}>Log in</a>
+          <a href="{{ url_for('register_page') }}" {% if page == 'register_page' %}aria-current="page"{% endif %}>Register</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main class="page {% block page_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>New questions every Monday. Thanks for playing!</span>
+      <span>&copy; {{ nav_year }} The Buzzer Race</span>
+    </div>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

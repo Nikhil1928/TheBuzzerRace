@@ -97,3 +97,15 @@ def is_correct(user_answer, correct_answer):
     if user_opt and opt:
         return normalize(user_req) in required_perms and words_equiv(normalize(user_opt), normalize(opt))
     return False
+
+
+def display_answer(answer):
+    """Answer line as players should see it: '{Earth/Terra}' -> 'Earth or Terra'."""
+    def options(m):
+        group = m.group(1)
+        parts = group.split("//") if "//" in group else group.split("/")
+        return " or ".join(p.strip() for p in parts if p.strip())
+    return _GROUP_ONLY.sub(options, str(answer or "")).strip()
+
+
+_GROUP_ONLY = re.compile(r"\{([^}]+)\}")

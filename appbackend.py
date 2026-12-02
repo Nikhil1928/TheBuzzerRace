@@ -19,7 +19,7 @@ import os
 import re
 import pytz
 
-from answer_check import is_correct
+from answer_check import is_correct, display_answer
 from questions_io import parse_questions, save_questions, summarize
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -238,16 +238,26 @@ init_db()
 # ─────────────────────────────
 # 🌐 Routes
 # ─────────────────────────────
+@app.context_processor
+def nav_context():
+    """Values the shared top bar (templates/base.html) needs on every page."""
+    return {
+        "nav_username": session.get("username"),
+        "nav_is_admin": is_admin(),
+        "nav_year": datetime.now(CST).year,
+    }
+
+
 @app.route("/")
 def landing():
-    return render_template("landing.html", year=datetime.now(CST).year)
+    return render_template("landing.html")
 
 
 @app.route("/game")
 def game():
     if "user_id" not in session:
         return redirect(url_for("login_page"))
-    return render_template("index.html", is_admin=is_admin())
+    return render_template("index.html")
 
 
 # ─────────────────────────────
@@ -313,7 +323,7 @@ def current_question(game):
 
 
 def question_over_response(game_row_after, question, extra=None):
-    body = {"status": "success", "correct_answer": question["a"], "score": game_row_after["score"]}
+    body = {"status": "success", "correct_answer": display_answer(question["a"]), "score": game_row_after["score"]}
     body.update(extra or {})
     return jsonify(body)
 
@@ -405,7 +415,7 @@ def game_next():
             for i, q in enumerate(questions):
                 r = results[i] if i < len(results) and results[i] else {"answer": "Unanswered", "correct": False,
                                                                         "points": 0, "buzz_index": None}
-                summary.append({"question": q["q"], "correct_answer": q["a"], "tiebreaker": q["tb"], **r})
+                summary.append({"question": q["q"], "correct_answer": display_answer(q["a"]), "tiebreaker": q["tb"], **r})
             return jsonify({"status": "success", "done": True, "score": game["score"], "results": summary})
 
         save_game(db, game["id"], pos=pos, phase="reading", served_at=now(), buzz_at=None, buzz_index=None)
@@ -463,7 +473,7 @@ def game_answer():
         if now() - game["buzz_at"] > ANSWER_WINDOW + GRACE:
             score = resolve_current(db, game)
             return jsonify({"status": "success", "late": True, "correct": False, "points": 0,
-                            "score": score, "correct_answer": q["a"]})
+                            "score": score, "correct_answer": display_answer(q["a"])})
 
         correct = is_correct(answer, q["a"])
         points = 0.0
@@ -471,7 +481,7 @@ def game_answer():
             points = TIEBREAKER_POINTS if q["tb"] else MAIN_POINTS + bonus_for(game["buzz_index"], len(q["q"].split(" ")))
         score = resolve_current(db, game, answer=answer, correct=correct, points=points)
         return jsonify({"status": "success", "correct": correct, "points": points,
-                        "score": score, "correct_answer": q["a"]})
+                        "score": score, "correct_answer": display_answer(q["a"])})
     finally:
         db.close()
 
@@ -648,7 +658,7 @@ def login():
 @app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
-    return jsonify({"status": "success"})
+    return redirect(url_for("landing"))
 
 
 @app.route("/request_reset", methods=["POST"])

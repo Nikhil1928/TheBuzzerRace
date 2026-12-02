@@ -1,34 +1,28 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles_landing.css', v=2) }}">
-</head>
-<body>
-  <header>
-    <nav class="navbar">
-      <a href="{{ url_for('landing') }}">Home</a>
-      <a href="{{ url_for('register_page') }}">Register</a>
-      <a href="{{ url_for('game') }}">Play Game</a>
-      <a href="{{ url_for('leaderboard_page') }}">Leaderboard</a>
-    </nav>
-  </header>
+{% extends "base.html" %}
+{% block content %}
+  <section class="hero">
+    <div>
+      <h1 class="title-on-blue">Buzz first, think second.</h1>
+      <p class="intro-on-blue">Friendly weekly Certamen practice. Questions appear one word at a time, and the sooner you buzz in with the right answer, the more points you score.</p>
+      <div class="hero-actions">
+        <a href="{{ url_for('game') }}" class="btn">Play this week's round</a>
+        <a href="{{ url_for('leaderboard_page') }}" class="btn btn-on-blue">See the leaderboard</a>
+      </div>
+    </div>
 
-  <main class="intro">
-    <h1>Welcome to The Buzzer Race!</h1>
-    <p>A game like many others...</p>
-    <ul>
-      <li>Play each week.</li>
-      <li>Answer quickly and accurately.</li>
-      <li>Make your name on the leaderboards.</li>
-    </ul>
-    <a href="{{ url_for('game') }}" class="btn-start">Start Playing</a>
-  </main>
+    <div class="demo" aria-label="Example question">
+      <p class="demo-title">Question 1 of 10</p>
+      <p class="demo-head"><span>Novice level</span><span>Score 0.0</span></p>
+      <p class="demo-text" id="demo-text">What Latin word means &ldquo;competition&rdquo;?</p>
+      <span class="demo-buzz" id="demo-buzz">Buzz</span>
+      <p class="demo-result" id="demo-result"></p>
+    </div>
+  </section>
 
-  <footer>
-    <p>&copy; {{ year }} The Buzzer Race</p>
-  </footer>
-</body>
-</html>
+  <ol class="steps">
+    <li><div><strong>Read</strong><span>Each question appears word by word. Pick novice, intermediate or advanced.</span></div></li>
+    <li><div><strong>Buzz</strong><span>Press Buzz (or the space bar) as soon as you know it. You then have 8 seconds to type the answer.</span></div></li>
+    <li><div><strong>Climb</strong><span>Every right answer scores 10, plus up to 5 for buzzing early.</span></div></li>
+  </ol>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='landing.js', v=3) }}"></script>{% endblock %}

@@ -1,17 +1,23 @@
 document.addEventListener('DOMContentLoaded', () => {
   // --- DOM References ---
   const questionElement = document.getElementById('question');
+  const startButton = document.getElementById('startButton');
   const buzzButton = document.getElementById('buzzButton');
   const answerInput = document.getElementById('answerInput');
   const submitAnswer = document.getElementById('submitAnswer');
+  const answerRow = document.getElementById('answer-row');
+  const nextButton = document.getElementById('nextButton');
   const resultElement = document.getElementById('result');
   const scoreElement = document.getElementById('score');
+  const levelLabel = document.getElementById('level-label');
   const questionNumberElement = document.getElementById('questionNumber');
-  const timerElement = document.getElementById('timerDisplay');
-  const answerSection = document.querySelector('.answer-section');
-  const gameCard = document.querySelector('#game .game-card');
+  const timerFill = document.getElementById('timer-fill');
+  const timerText = document.getElementById('timer-text');
+  const timerSeconds = document.getElementById('timer-seconds');
+  const gameCard = document.getElementById('game-card');
+  const summary = document.getElementById('summary');
   const difficultyMessage = document.getElementById('difficulty-screen-message');
-  const logoutBtn = document.getElementById('logoutBtn');
+  const weekLine = document.getElementById('week-line');
 
   const allowedDifficultiesByLevel = {
     "Novice": ["novice", "intermediate", "advanced"],
@@ -22,11 +28,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const WORD_INTERVAL_MS = 343; // keep in step with WORD_INTERVAL in appbackend.py
   const BUZZ_SECONDS = 5;
   const ANSWER_SECONDS = 8;
-  const TRANSITION_SECONDS = 5;
 
   // --- Game State ---
   let gameCurrentWeek = null;
   let gameId = null;
+  let mainCount = 0;
   let tiebreakerCount = 0;
   let question = null;       // { text, tiebreaker, number, of }
   let words = [];
@@ -57,47 +63,92 @@ document.addEventListener('DOMContentLoaded', () => {
     return data;
   }
 
-  function escapeHTML(str) {
-    return String(str ?? '').replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
+  function el(tag, text, className) {
+    const e = document.createElement(tag);
+    if (text != null) e.textContent = text;
+    if (className) e.className = className;
+    return e;
   }
 
+  const capitalise = s => s.charAt(0).toUpperCase() + s.slice(1);
+
   function showDifficultyMessage(text, isError = false) {
-    if (!difficultyMessage) return;
     difficultyMessage.textContent = text;
     difficultyMessage.classList.toggle('error', isError);
   }
 
   function showScreen(screenId) {
-    ['difficulty-screen', 'game'].forEach(id => {
-      const el = document.getElementById(id);
-      el?.classList.remove('visible');
-      el?.classList.add('hidden');
-    });
-    const target = document.getElementById(screenId);
-    target?.classList.remove('hidden');
-    target?.classList.add('visible');
+    ['difficulty-screen', 'game'].forEach(id => document.getElementById(id).classList.add('hidden'));
+    document.getElementById(screenId).classList.remove('hidden');
   }
 
-  function setScore(score, earned) {
-    scoreElement.textContent = `Score: ${Number(score).toFixed(1)}` + (earned ? ` (+${Number(earned).toFixed(1)})` : '');
+  function setScore(score) {
+    scoreElement.textContent = `Score ${Number(score).toFixed(1)}`;
   }
 
-  // Runs onTick(secondsLeft) every second, then onDone().
-  function startCountdown(seconds, label, onDone) {
+  // Only one control shows at a time: start, buzz, answer box or next.
+  function showControl(which) {
+    startButton.classList.toggle('hidden', which !== 'start');
+    buzzButton.classList.toggle('hidden', which !== 'buzz');
+    answerRow.classList.toggle('hidden', which !== 'answer');
+    nextButton.classList.toggle('hidden', which !== 'next');
+  }
+
+  function setResult(kind, headline, detail) {
+    resultElement.className = 'result' + (kind ? ` is-${kind}` : '');
+    resultElement.textContent = headline || '';
+    if (detail) resultElement.appendChild(el('span', detail, 'detail'));
+    questionElement.classList.remove('is-correct', 'is-wrong');
+    if (kind) questionElement.classList.add(`is-${kind}`);
+  }
+
+  // --- Timer bar ---
+  function resetTimer(label = '') {
+    clearInterval(countdown);
+    timerFill.style.transition = 'none';
+    timerFill.style.width = '0%';
+    timerFill.classList.remove('is-answer');
+    timerText.textContent = label;
+    timerSeconds.textContent = '';
+  }
+
+  // Drains the bar over `seconds`, then calls onDone().
+  function startCountdown(seconds, label, onDone, isAnswer = false) {
     clearInterval(countdown);
     let left = seconds;
-    timerElement.textContent = `${label}: ${left}s`;
+    timerText.textContent = label;
+    timerSeconds.textContent = `${left}s`;
+    timerFill.classList.toggle('is-answer', isAnswer);
+    timerFill.style.transition = 'none';
+    timerFill.style.width = '100%';
+    void timerFill.offsetWidth; // start the transition from full
+    timerFill.style.transition = `width ${seconds}s linear`;
+    timerFill.style.width = '0%';
     countdown = setInterval(() => {
       left--;
-      timerElement.textContent = `${label}: ${left}s`;
+      timerSeconds.textContent = `${Math.max(left, 0)}s`;
       if (left <= 0) {
         clearInterval(countdown);
-        timerElement.textContent = '';
         onDone();
       }
     }, 1000);
+  }
+
+  // Fills the bar as the question is read.
+  function startReadingBar(totalMs) {
+    timerText.textContent = 'Reading';
+    timerSeconds.textContent = '';
+    timerFill.classList.remove('is-answer');
+    timerFill.style.transition = 'none';
+    timerFill.style.width = '0%';
+    void timerFill.offsetWidth;
+    timerFill.style.transition = `width ${totalMs / 1000}s linear`;
+    timerFill.style.width = '100%';
+  }
+
+  function freezeBar() {
+    timerFill.style.width = getComputedStyle(timerFill).width;
+    timerFill.style.transition = 'none';
   }
 
   function clearAllTimers() {
@@ -105,39 +156,28 @@ document.addEventListener('DOMContentLoaded', () => {
     clearInterval(countdown);
   }
 
-  // --- Difficulty screen ---
-  function disableButton(diff, title, opacity) {
+  // --- Level picker ---
+  function setLevel(diff, enabled, status) {
     const btn = document.getElementById(`diff-${diff}`);
-    if (!btn || btn.disabled) return;
-    btn.disabled = true;
-    btn.style.opacity = opacity;
-    btn.title = title;
+    btn.disabled = !enabled;
+    btn.querySelector('.level-status').textContent = status;
   }
 
   function setUpDifficultyButtons(userRegLevel, availableThisWeek, playedThisWeek) {
     const allowed = allowedDifficultiesByLevel[userRegLevel] || [];
     ALL_DIFFICULTIES.forEach(diff => {
-      const btn = document.getElementById(`diff-${diff}`);
-      if (btn) {
-        btn.disabled = false;
-        btn.style.opacity = "1";
-        btn.title = `Play ${diff} level.`;
-      }
-    });
-    ALL_DIFFICULTIES.forEach(diff => {
-      if (!allowed.includes(diff)) disableButton(diff, `Your registration level (${userRegLevel}) can't play ${diff}.`, "0.3");
-    });
-    playedThisWeek.forEach(diff => disableButton(diff.toLowerCase(), "You've already completed this level this week.", "0.5"));
-    ALL_DIFFICULTIES.forEach(diff => {
-      if (!availableThisWeek.includes(diff)) disableButton(diff, "No questions for this level this week yet.", "0.3");
+      if (!allowed.includes(diff)) setLevel(diff, false, `Not open to ${userRegLevel} players`);
+      else if (playedThisWeek.includes(diff)) setLevel(diff, false, 'Played this week');
+      else if (!availableThisWeek.includes(diff)) setLevel(diff, false, 'No questions yet');
+      else setLevel(diff, true, 'Play');
     });
 
     const playable = allowed.filter(d => availableThisWeek.includes(d));
     const remaining = playable.filter(d => !playedThisWeek.includes(d));
     if (playable.length === 0) {
-      showDifficultyMessage(`This week's questions (week ${gameCurrentWeek}) aren't out yet. Check back soon!`);
+      showDifficultyMessage("This week's questions aren't out yet. Check back soon.");
     } else if (remaining.length === 0) {
-      showDifficultyMessage("You've played every level available to you this week. See how you did on the leaderboard!");
+      showDifficultyMessage("You've played every level open to you this week. New questions arrive on Monday.");
     } else {
       showDifficultyMessage('');
     }
@@ -152,11 +192,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const level = userData.level || "Novice";
+      document.getElementById('greeting').textContent = `Welcome back, ${userData.username}!`;
 
       const weekRes = await fetch('/current_week');
       if (!weekRes.ok) throw new Error(`couldn't get the current week (${weekRes.status})`);
       const weekData = await weekRes.json();
       gameCurrentWeek = weekData.week;
+      weekLine.textContent = `It's week ${gameCurrentWeek}. Pick a level to play. Each one can be played once a week.`;
 
       const playedRes = await fetch(`/played_levels?week=${gameCurrentWeek}`);
       const playedData = playedRes.ok ? await playedRes.json() : { played: [] };
@@ -166,42 +208,58 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       console.error("Error loading game settings:", err);
       showScreen('difficulty-screen');
-      ALL_DIFFICULTIES.forEach(d => disableButton(d, "Unavailable", "0.3"));
-      showDifficultyMessage(`Error loading the game: ${err.message}. Please refresh the page.`, true);
+      ALL_DIFFICULTIES.forEach(d => setLevel(d, false, 'Unavailable'));
+      showDifficultyMessage(`The game couldn't load (${err.message}). Refresh the page to try again.`, true);
     }
   }
 
   async function setDifficulty(difficulty) {
     const btn = document.getElementById(`diff-${difficulty}`);
     if (!btn || btn.disabled || gameCurrentWeek === null) return;
-    ALL_DIFFICULTIES.forEach(d => { const b = document.getElementById(`diff-${d}`); if (b) b.disabled = true; });
+    ALL_DIFFICULTIES.forEach(d => { document.getElementById(`diff-${d}`).disabled = true; });
+    btn.querySelector('.level-status').textContent = 'Starting…';
 
     try {
       const game = await postJSON('/game/start', { difficulty });
       gameId = game.game_id;
+      mainCount = game.main_count;
       tiebreakerCount = game.tiebreaker_count;
+      levelLabel.textContent = `${capitalise(difficulty)} level`;
+      summary.classList.add('hidden');
+      gameCard.classList.remove('hidden');
       setScore(game.score);
+      questionElement.textContent = '';
+      resetTimer();
+
+      const next = game.answered + 1;
+      const inTiebreakers = next > mainCount;
+      questionNumberElement.textContent = inTiebreakers
+        ? `Tiebreaker ${next - mainCount} of ${tiebreakerCount}`
+        : `Question ${next} of ${mainCount}`;
+      startButton.textContent = inTiebreakers ? `Start tiebreaker ${next - mainCount}` : `Start question ${next}`;
+      setResult(null, game.answered > 0
+        ? `Picking up where you left off (${game.answered} question${game.answered === 1 ? '' : 's'} done).`
+        : 'Take your time. The question starts when you press the button.');
+      showControl('start');
       showScreen('game');
-      if (game.answered > 0) {
-        resultElement.textContent = `Picking up where you left off (${game.answered} question${game.answered === 1 ? '' : 's'} done).`;
-      }
-      nextQuestion();
+      startButton.focus();
     } catch (err) {
       await initialise();
-      showDifficultyMessage(`Couldn't start the game: ${err.message}.`, true);
+      showDifficultyMessage(`The game couldn't start: ${err.message}.`, true);
     }
   }
 
   // --- Questions ---
   function showConnectionError(err) {
     clearAllTimers();
-    questionElement.textContent = `Connection problem: ${err.message}. Your progress is saved. Refresh the page to carry on.`;
-    buzzButton.classList.add('hidden');
-    answerSection?.classList.add('hidden');
+    resetTimer();
+    showControl('none');
+    setResult('wrong', 'Connection problem.', `${err.message}. Your progress is saved, so refresh the page to carry on.`);
   }
 
   async function nextQuestion() {
     clearAllTimers();
+    showControl('none');
     let data;
     try {
       data = await postJSON('/game/next', { game_id: gameId });
@@ -225,11 +283,12 @@ document.addEventListener('DOMContentLoaded', () => {
     currentIndex = 0;
     questionElement.textContent = '';
     answerInput.value = '';
-    if (!resultElement.textContent.startsWith('Picking up')) resultElement.textContent = '';
+    setResult(null, '');
     questionNumberElement.textContent = `${question.tiebreaker ? 'Tiebreaker' : 'Question'} ${question.number} of ${question.of}`;
 
-    answerSection?.classList.add('hidden');
-    buzzButton.classList.remove('hidden');
+    showControl('buzz');
+    buzzButton.focus();
+    startReadingBar(words.length * WORD_INTERVAL_MS);
 
     interval = setInterval(() => {
       if (currentIndex < words.length) {
@@ -251,17 +310,16 @@ document.addEventListener('DOMContentLoaded', () => {
     canBuzz = false;
     answering = true;
     clearAllTimers();
-    resultElement.textContent = '';
+    freezeBar();
 
     const buzzIndex = Math.max(0, Math.min(currentIndex - 1, words.length - 1));
     buzzRequest = postJSON('/game/buzz', { game_id: gameId, buzz_index: buzzIndex });
 
-    buzzButton.classList.add('hidden');
-    answerSection?.classList.remove('hidden');
+    showControl('answer');
     answerInput.disabled = false;
     submitAnswer.disabled = false;
     answerInput.focus();
-    startCountdown(ANSWER_SECONDS, 'Time to answer', () => timeUp());
+    startCountdown(ANSWER_SECONDS, 'Time to answer', () => timeUp(), true);
   }
 
   async function handleSubmitAnswer() {
@@ -270,21 +328,22 @@ document.addEventListener('DOMContentLoaded', () => {
     clearAllTimers();
     submitAnswer.disabled = true;
     answerInput.disabled = true;
-    answerSection?.classList.add('hidden');
+    showControl('none');
+    resetTimer('Checking');
     showRestOfQuestion();
 
     try {
       const buzz = await buzzRequest;
       if (buzz.late) {
-        endQuestion("⏰ Too late to buzz.", buzz);
+        endQuestion('wrong', 'Too late to buzz.', buzz);
         return;
       }
       const data = await postJSON('/game/answer', { game_id: gameId, answer: answerInput.value });
+      setScore(data.score);
       if (data.correct) {
-        setScore(data.score, data.points);
-        endQuestion("✅ Correct!", data);
+        endQuestion('correct', `Correct! +${Number(data.points).toFixed(1)} points`, data);
       } else {
-        endQuestion(data.late ? "⏰ Time's up!" : "❌ Incorrect.", data);
+        endQuestion('wrong', data.late ? "Time's up." : 'Not quite.', data);
       }
     } catch (err) {
       showConnectionError(err);
@@ -296,87 +355,96 @@ document.addEventListener('DOMContentLoaded', () => {
     canBuzz = false;
     answering = false;
     clearAllTimers();
-    buzzButton.classList.add('hidden');
-    answerSection?.classList.add('hidden');
+    showControl('none');
     showRestOfQuestion();
     try {
       if (buzzRequest) await buzzRequest.catch(() => {});
       const data = await postJSON('/game/skip', { game_id: gameId });
-      endQuestion("⏰ Time's up!", data);
+      endQuestion('wrong', "Time's up.", data);
     } catch (err) {
       showConnectionError(err);
     }
   }
 
-  function endQuestion(message, data) {
-    resultElement.textContent = `${message} The correct answer is "${data.correct_answer}".`;
+  function endQuestion(kind, headline, data) {
+    resetTimer();
+    setResult(kind, headline, `Answer: ${data.correct_answer}`);
     const isLast = question.number >= question.of;
     let label = 'Next question';
-    if (isLast) label = (!question.tiebreaker && tiebreakerCount > 0) ? 'Tiebreakers' : 'Summary page';
-    startCountdown(TRANSITION_SECONDS, `${label} in`, () => nextQuestion());
+    if (isLast) label = (!question.tiebreaker && tiebreakerCount > 0) ? 'Start the tiebreakers' : 'See my results';
+    nextButton.textContent = label;
+    showControl('next');
+    nextButton.focus();
   }
 
   // --- Summary ---
   function buzzContext(text, buzzIndex) {
     const w = text.split(' ');
-    if (buzzIndex == null || buzzIndex < 0 || buzzIndex >= w.length) return '';
-    const parts = [];
-    if (buzzIndex > 0) parts.push(escapeHTML(w[buzzIndex - 1]));
-    parts.push(`<strong>${escapeHTML(w[buzzIndex])}</strong>`);
-    if (buzzIndex < w.length - 1) parts.push(escapeHTML(w[buzzIndex + 1]));
-    return parts.join(' ');
+    const p = el('p', null, 'ctx');
+    if (buzzIndex == null || buzzIndex < 0 || buzzIndex >= w.length) {
+      p.textContent = 'No buzz';
+      return p;
+    }
+    p.append('Buzzed at: ' + (buzzIndex > 0 ? '…' + w[buzzIndex - 1] + ' ' : ''));
+    p.appendChild(el('strong', w[buzzIndex]));
+    if (buzzIndex < w.length - 1) p.append(' ' + w[buzzIndex + 1] + '…');
+    return p;
   }
 
   function displaySummary(data) {
     clearAllTimers();
+    resetTimer();
     gameCard.classList.add('hidden');
+    summary.innerHTML = '';
 
-    const card = document.createElement('div');
-    card.className = 'quiz-summary-card';
-    card.innerHTML = `
-      <h2>Quiz Summary</h2>
-      <div id="final-score">Final Score: ${Number(data.score).toFixed(1)}</div>
-      <div id="score-save-status">Score saved to the leaderboard.</div>`;
+    const top = el('div', null, 'summary-top');
+    const left = el('div');
+    left.appendChild(el('h1', 'Nice playing!'));
+    left.appendChild(el('p', 'Your score is on the leaderboard.', 'muted'));
+    top.appendChild(left);
+    top.appendChild(el('div', Number(data.score).toFixed(1), 'final-score'));
+    summary.appendChild(top);
 
-    const list = document.createElement('div');
-    list.className = 'summary-results';
+    const list = el('ol', null, 'summary-list');
     let mainN = 0, tbN = 0;
     data.results.forEach(r => {
-      const n = r.tiebreaker ? ++tbN : ++mainN;
-      const bonus = (!r.tiebreaker && r.correct) ? r.points - 10 : 0;
-      const ctx = buzzContext(r.question, r.buzz_index);
-      const item = document.createElement('div');
-      item.className = 'summary-item';
-      item.innerHTML = `
-        <strong>${r.tiebreaker ? 'Tiebreaker' : 'Question'} ${n}:</strong><br>
-        ${ctx ? `• Buzzword Context: "${ctx}"<br>` : '• Buzzword Context: (none — no buzz)<br>'}
-        • Your Answer: "${escapeHTML(r.answer)}" ${r.correct ? '✅' : ''}<br>
-        • Correct Answer: "${escapeHTML(r.correct_answer)}"<br>
-        ${bonus > 0 ? `• Bonus Points: +${bonus}<br>` : ''}`;
-      list.appendChild(item);
+      const n = r.tiebreaker ? `T${++tbN}` : String(++mainN);
+      const li = el('li');
+      li.appendChild(el('span', n, 'num'));
+      const body = el('div');
+      const said = (!r.answer || r.answer === 'Unanswered') ? 'no answer' : `you said: ${r.answer}`;
+      body.appendChild(el('div', r.correct ? r.correct_answer : `${r.correct_answer} (${said})`));
+      li.appendChild(body);
+      li.appendChild(el('span', r.correct ? `+${Number(r.points).toFixed(1)}` : '0', 'points' + (r.correct ? '' : ' zero')));
+      li.appendChild(buzzContext(r.question, r.buzz_index));
+      list.appendChild(li);
     });
+    summary.appendChild(list);
 
-    const buttons = document.createElement('div');
-    buttons.className = 'summary-buttons';
-    [['Exit', '/'], ['Leaderboard', '/leaderboard_page'], ['Change Difficulty', '/game']].forEach(([text, href]) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn';
-      b.textContent = text;
-      b.addEventListener('click', () => { window.location.href = href; });
-      buttons.appendChild(b);
+    const actions = el('div', null, 'summary-actions');
+    const again = el('button', 'Choose another level', 'btn');
+    again.type = 'button';
+    again.addEventListener('click', () => {
+      summary.classList.add('hidden');
+      gameCard.classList.remove('hidden');
+      initialise();
     });
-
-    card.appendChild(list);
-    card.appendChild(buttons);
-    document.getElementById('game').appendChild(card);
+    const board = el('a', 'See the leaderboard', 'btn btn-quiet');
+    board.href = '/leaderboard_page';
+    actions.appendChild(again);
+    actions.appendChild(board);
+    summary.appendChild(actions);
+    summary.classList.remove('hidden');
   }
 
   // --- Event handlers ---
+  startButton.addEventListener('click', nextQuestion);
+  nextButton.addEventListener('click', nextQuestion);
   buzzButton.addEventListener('click', handleBuzz);
   submitAnswer.addEventListener('click', handleSubmitAnswer);
 
   document.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
     if (document.activeElement === answerInput) {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -385,21 +453,13 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (canBuzz && (e.key === ' ' || e.key === 'Enter')) {
-      e.preventDefault(); // stops a focused button also getting "clicked"
+      e.preventDefault(); // stops the focused button also getting "clicked"
       handleBuzz();
     }
   });
 
   ALL_DIFFICULTIES.forEach(level => {
-    document.getElementById(`diff-${level}`)?.addEventListener('click', () => setDifficulty(level));
-  });
-
-  logoutBtn?.addEventListener('click', async () => {
-    try {
-      await fetch('/logout', { method: 'POST', headers: { 'X-CSRFToken': getCSRFToken() } });
-    } finally {
-      window.location.href = '/';
-    }
+    document.getElementById(`diff-${level}`).addEventListener('click', () => setDifficulty(level));
   });
 
   initialise();

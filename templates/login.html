@@ -1,39 +1,46 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Login – The Buzzer Race</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles/styles.css', v=2) }}">
-  <meta name="csrf-token" content="{{ csrf_token() }}">
-</head>
-<body>
-  <div id="login-screen" class="centered-screen">
-    <h1 class="header-title">Login to Play</h1>
-    <form id="login-form" novalidate>
-      <input type="text" id="login-username" class="form-input" placeholder="Username" autocomplete="username" required>
-      <input type="password" id="login-password" class="form-input" placeholder="Password" autocomplete="current-password" required>
-      <div id="login-error" class="error-message" role="status"></div>
-      <button type="submit" id="loginBtn">Login</button>
+{% extends "base.html" %}
+{% block title %}Log in – The Buzzer Race{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
+{% block content %}
+  <div id="login-screen">
+  <h1 class="title-on-blue">Welcome back!</h1>
+  <p class="intro-on-blue">Log in to play this week's round.</p>
+  <section class="panel">
+    <form id="login-form" class="form" novalidate>
+      <div class="field">
+        <label for="login-username">Username</label>
+        <input type="text" id="login-username" class="input" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" class="input" autocomplete="current-password" required>
+      </div>
+      <div id="login-error" class="message" role="status"></div>
+      <button type="submit" id="loginBtn" class="btn btn-block">Log in</button>
     </form>
-    <nav class="screen-links">
-      <button type="button" id="forgotLink" class="link-button">Forgot password?</button>
+    <div class="form-links">
+      <button type="button" id="forgotLink" class="link-button">Forgot your password?</button>
       <a href="{{ url_for('register_page') }}">Create an account</a>
-      <a href="{{ url_for('landing') }}">Home</a>
-    </nav>
+    </div>
+  </section>
   </div>
 
-  <div id="forgot-screen" class="centered-screen hidden">
-    <h1 class="header-title">Reset Password</h1>
-    <form id="forgot-form" novalidate>
-      <input type="email" id="reset-email" class="form-input" placeholder="Enter your email" autocomplete="email" required>
-      <div id="reset-message" class="error-message" role="status"></div>
-      <button type="submit" id="sendResetLink">Send Reset Link</button>
+  <div id="forgot-screen" class="hidden">
+  <h1 class="title-on-blue">Forgot your password?</h1>
+  <p class="intro-on-blue">No problem. Enter the email you registered with and we'll send you a link to choose a new one.</p>
+  <section class="panel">
+    <form id="forgot-form" class="form" novalidate>
+      <div class="field">
+        <label for="reset-email">Email</label>
+        <input type="email" id="reset-email" class="input" autocomplete="email" required>
+      </div>
+      <div id="reset-message" class="message" role="status"></div>
+      <button type="submit" id="sendResetLink" class="btn btn-block">Send reset link</button>
     </form>
-    <nav class="screen-links">
-      <button type="button" id="backToLogin" class="link-button">Back to login</button>
-    </nav>
+    <div class="form-links">
+      <button type="button" id="backToLogin" class="link-button">Back to log in</button>
+    </div>
+  </section>
   </div>
-  <script src="{{ url_for('static', filename='login.js', v=2) }}"></script>
-</body>
-</html>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='login.js', v=3) }}"></script>{% endblock %}

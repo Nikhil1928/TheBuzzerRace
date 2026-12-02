@@ -4,17 +4,21 @@ document.addEventListener('DOMContentLoaded', () => {
   const button = document.getElementById('reset-button');
   const status = document.getElementById('reset-status');
 
+  function say(text, kind) {
+    status.textContent = text;
+    status.className = 'message' + (kind ? ' is-' + kind : '');
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const password = document.getElementById('new-password').value;
-
     if (!password || password.length < 6) {
-      status.textContent = "Password must be at least 6 characters.";
-      status.style.color = "red";
+      say("Use at least 6 characters.", 'error');
       return;
     }
 
     button.disabled = true;
+    button.textContent = 'Saving…';
     try {
       const response = await fetch(`/reset_password/${encodeURIComponent(token)}`, {
         method: "POST",
@@ -23,16 +27,17 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       let data = {};
       try { data = await response.json(); } catch (err) { /* non-JSON */ }
-      status.textContent = data.message || "Something went wrong. Try again.";
-      status.style.color = data.status === "success" ? "white" : "red";
       if (data.status === "success") {
+        say(data.message, 'ok');
         form.reset();
-        return; // leave the button disabled; the link is used up
+        button.textContent = 'Saved';
+        return; // the link is used up
       }
+      say(data.message || "Something went wrong. Try again.", 'error');
     } catch (err) {
-      status.textContent = "❌ Something went wrong. Try again.";
-      status.style.color = "red";
+      say("Couldn't reach the server. Check your connection and try again.", 'error');
     }
     button.disabled = false;
+    button.textContent = 'Save new password';
   });
 });

@@ -12,6 +12,17 @@ document.addEventListener("DOMContentLoaded", () => {
     return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
   }
 
+  function say(box, text, kind) {
+    box.textContent = text;
+    box.className = "message" + (kind ? " is-" + kind : "");
+  }
+
+  function busy(button, isBusy, label) {
+    if (isBusy) button.dataset.label = button.textContent;
+    button.disabled = isBusy;
+    button.textContent = isBusy ? label : (button.dataset.label || button.textContent);
+  }
+
   async function postJSON(url, body) {
     const res = await fetch(url, {
       method: "POST",
@@ -24,7 +35,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (new URLSearchParams(window.location.search).get("confirmed") === "1") {
-    errorBox.textContent = "✅ Email confirmed! You can now log in.";
+    say(errorBox, "Email confirmed. You can log in now.", "ok");
   }
 
   loginForm.addEventListener("submit", async (e) => {
@@ -32,28 +43,29 @@ document.addEventListener("DOMContentLoaded", () => {
     const username = document.getElementById("login-username").value.trim();
     const password = document.getElementById("login-password").value;
     if (!username || !password) {
-      errorBox.textContent = "Username and password are required.";
+      say(errorBox, "Enter your username and password.", "error");
       return;
     }
-    loginBtn.disabled = true;
-    errorBox.textContent = "";
+    busy(loginBtn, true, "Logging in…");
+    say(errorBox, "");
     try {
       const { data } = await postJSON("/login", { username, password });
       if (data.status === "success") {
         window.location.href = "/game";
         return;
       }
-      errorBox.textContent = data.message || "Login failed.";
+      say(errorBox, data.message === "Invalid credentials" ? "That username and password don't match." : (data.message || "Login failed."), "error");
     } catch (err) {
-      errorBox.textContent = "Couldn't reach the server. Please try again.";
+      say(errorBox, "Couldn't reach the server. Check your connection and try again.", "error");
     }
-    loginBtn.disabled = false;
+    busy(loginBtn, false);
   });
 
   document.getElementById("forgotLink").addEventListener("click", () => {
     loginScreen.classList.add("hidden");
     forgotScreen.classList.remove("hidden");
-    resetMessage.textContent = "";
+    say(resetMessage, "");
+    document.getElementById("reset-email").focus();
   });
 
   document.getElementById("backToLogin").addEventListener("click", () => {
@@ -65,16 +77,16 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     const email = document.getElementById("reset-email").value.trim();
     if (!email) {
-      resetMessage.textContent = "Please enter your email.";
+      say(resetMessage, "Enter your email.", "error");
       return;
     }
-    sendResetBtn.disabled = true;
+    busy(sendResetBtn, true, "Sending…");
     try {
-      const { data } = await postJSON("/request_reset", { email });
-      resetMessage.textContent = data.message || "Something went wrong. Please try again.";
+      const { ok, data } = await postJSON("/request_reset", { email });
+      say(resetMessage, data.message || "Something went wrong. Try again.", ok ? "ok" : "error");
     } catch (err) {
-      resetMessage.textContent = "Couldn't reach the server. Please try again.";
+      say(resetMessage, "Couldn't reach the server. Check your connection and try again.", "error");
     }
-    sendResetBtn.disabled = false;
+    busy(sendResetBtn, false);
   });
 });
