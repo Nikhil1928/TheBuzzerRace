@@ -191,16 +191,39 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // When category buttons wrap, size their block to the first row so that row starts right
   // after the label and the wrapped button sits centred under it.
+  // A wrapped row of category buttons lines up under the row above: when it can sit exactly
+  // under a button (e.g. 3 above, 1 below) it shares that button's left edge; otherwise it is
+  // centred in the gap between two buttons. On phones (one per row) they all share one edge.
   function fitChipLists() {
     document.querySelectorAll('.chip-list').forEach(list => {
       list.style.maxWidth = '';
       const chips = [...list.children];
+      chips.forEach(c => { c.style.marginLeft = ''; });
       if (chips.length < 2 || !list.offsetParent) return;
-      const top = chips[0].offsetTop;
-      const firstRow = chips.filter(c => c.offsetTop === top);
-      if (firstRow.length === chips.length) return;
-      const last = firstRow[firstRow.length - 1];
-      list.style.maxWidth = Math.ceil(last.offsetLeft + last.offsetWidth - chips[0].offsetLeft) + 1 + 'px';
+      const toRows = () => {
+        const rows = [];
+        chips.forEach(c => {
+          const r = rows[rows.length - 1];
+          if (r && r[0].offsetTop === c.offsetTop) r.push(c); else rows.push([c]);
+        });
+        return rows;
+      };
+      const span = row => row[row.length - 1].offsetLeft + row[row.length - 1].offsetWidth - row[0].offsetLeft;
+      let rows = toRows();
+      if (rows.length < 2) return;
+      const width = span(rows[0]);
+      list.style.maxWidth = Math.ceil(width) + 1 + 'px';
+      rows = toRows();  // narrowing the box can move later buttons onto new lines
+      const first = rows[0], base = first[0].offsetLeft;
+      rows.slice(1).forEach(row => {
+        const own = span(row), spare = first.length - row.length;
+        let left = (width - own) / 2;
+        if (spare > 0 && spare % 2 === 0) {
+          const snap = first[spare / 2].offsetLeft - base;
+          if (snap + own <= width) left = snap;
+        }
+        if (left > 0.5) row[0].style.marginLeft = Math.floor(left) + 'px';
+      });
     });
   }
   let fitTimer;
@@ -219,7 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
       card.appendChild(head);
       card.appendChild(roundButton(level.difficulty, null, level.full));
       // Quick-5 categories, in alphabetical order, beside the label. A button that wraps
-      // sits centred under the row above it (on phones they all line up on the left).
+      // lines up under the row above it (see fitChipLists).
       const row = el('div', null, 'chip-row');
       row.appendChild(el('span', 'Or a quick 5:', 'chip-label'));
       const list = el('div', null, 'chip-list');
