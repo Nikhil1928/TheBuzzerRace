@@ -189,6 +189,23 @@ document.addEventListener('DOMContentLoaded', () => {
     return '';
   }
 
+  // When category buttons wrap, size their block to the first row so that row starts right
+  // after the label and the wrapped button sits centred under it.
+  function fitChipLists() {
+    document.querySelectorAll('.chip-list').forEach(list => {
+      list.style.maxWidth = '';
+      const chips = [...list.children];
+      if (chips.length < 2 || !list.offsetParent) return;
+      const top = chips[0].offsetTop;
+      const firstRow = chips.filter(c => c.offsetTop === top);
+      if (firstRow.length === chips.length) return;
+      const last = firstRow[firstRow.length - 1];
+      list.style.maxWidth = Math.ceil(last.offsetLeft + last.offsetWidth - chips[0].offsetLeft) + 1 + 'px';
+    });
+  }
+  let fitTimer;
+  window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitChipLists, 100); });
+
   function renderLevels(levels) {
     const box = document.getElementById('levels');
     box.innerHTML = '';
@@ -201,12 +218,15 @@ document.addEventListener('DOMContentLoaded', () => {
       head.appendChild(el('h2', LEVEL_NAMES[level.difficulty], 'level-name'));
       card.appendChild(head);
       card.appendChild(roundButton(level.difficulty, null, level.full));
-      // Quick-5 categories, in alphabetical order, on the line after the label.
+      // Quick-5 categories, in alphabetical order, beside the label. A button that wraps
+      // sits centred under the row above it (on phones they all line up on the left).
       const row = el('div', null, 'chip-row');
       row.appendChild(el('span', 'Or a quick 5:', 'chip-label'));
+      const list = el('div', null, 'chip-list');
       [...level.categories]
         .sort((a, b) => CATEGORY_NAMES[a.category].localeCompare(CATEGORY_NAMES[b.category]))
-        .forEach(c => row.appendChild(roundButton(level.difficulty, c.category, c)));
+        .forEach(c => list.appendChild(roundButton(level.difficulty, c.category, c)));
+      row.appendChild(list);
       card.appendChild(row);
       const note = levelNote(level);
       if (note) card.appendChild(el('p', note, 'level-note'));
@@ -242,6 +262,7 @@ document.addEventListener('DOMContentLoaded', () => {
       weekLine.textContent = `It's week ${gameCurrentWeek}. Play the full round, or pick quick 5-question categories instead. Each can be played once a week. If you play a category round, you can't play the full round, and if you play the full round, you can't play the category rounds.`;
       renderLevels(data.levels);
       showScreen('difficulty-screen');
+      fitChipLists();
     } catch (err) {
       console.error("Error loading game settings:", err);
       showScreen('difficulty-screen');
