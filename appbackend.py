@@ -74,7 +74,9 @@ app.config.update({
     'MAIL_USE_TLS': True,
     'MAIL_USERNAME': os.environ.get("MAIL_USERNAME"),
     'MAIL_PASSWORD': os.environ.get("MAIL_PASSWORD"),
-    'MAIL_DEFAULT_SENDER': os.environ.get("MAIL_DEFAULT_SENDER", "no-reply@thebuzzerrace.com")
+    # Shown in inboxes as "The Buzzer Race <no-reply@thebuzzerrace.com>".
+    'MAIL_DEFAULT_SENDER': (os.environ.get("MAIL_SENDER_NAME", "The Buzzer Race"),
+                            os.environ.get("MAIL_DEFAULT_SENDER", "no-reply@thebuzzerrace.com"))
 })
 
 CST = pytz.timezone("US/Central")
@@ -179,13 +181,25 @@ def send_email(subject, recipient, body):
 
 
 def send_confirmation_email(username, email):
+    """Send the confirmation link. Whether it went out is recorded on the account
+    (users.email_error holds when it last failed), so the admin page can flag it."""
     token = serializer.dumps(email, salt='email-confirm')
     confirm_url = url_for('confirm_email', token=token, _external=True)
-    return send_email(
-        "Confirm Your Buzzer Race Account!", email,
-        f"Hi {username}, welcome to The Buzzer Race!\n\n"
-        f"Confirm your account (link valid for 24 hours): {confirm_url}"
+    ok = send_email(
+        "Confirm your Buzzer Race account", email,
+        f"Salve {username},\n\n"
+        f"Welcome to The Buzzer Race! Confirm your account here (the link works for 24 hours):\n"
+        f"{confirm_url}\n\n"
+        f"TBR"
     )
+    db = get_db_connection()
+    try:
+        db.execute("UPDATE users SET email_error = ? WHERE LOWER(email) = ?",
+                   (None if ok else utc_now_text(), email.lower()))
+        db.commit()
+    finally:
+        db.close()
+    return ok
 
 
 def init_db():
@@ -240,6 +254,8 @@ def init_db():
         db.execute("ALTER TABLE users ADD COLUMN created_at TEXT")
     if "admin_alerted" not in user_columns:
         db.execute("ALTER TABLE users ADD COLUMN admin_alerted INTEGER NOT NULL DEFAULT 0")
+    if "email_error" not in user_columns:
+        db.execute("ALTER TABLE users ADD COLUMN email_error TEXT")
     db.commit()
     db.close()
 
@@ -739,13 +755,14 @@ def register():
         db.commit()
 
         if not send_confirmation_email(username, email):
-            # Don't leave a half-created account that blocks the name and email.
-            db.execute("DELETE FROM users WHERE id = ?", (cur.lastrowid,))
-            db.commit()
-            return jsonify({"status": "error",
-                            "message": "We couldn't send the confirmation email. Please try again later."}), 502
+            # Keep the account: it shows on the admin page flagged "email failed", where it can be
+            # confirmed or the email resent, and logging in later sends a fresh link.
+            return jsonify({"status": "success", "email_sent": False,
+                            "message": "Your account is created, but we couldn't send the confirmation email "
+                                       "just now. The site admin has been alerted. You can also log in later "
+                                       "to get a new link."})
 
-        return jsonify({"status": "success"})
+        return jsonify({"status": "success", "email_sent": True})
     except Exception as e:
         log(f"Registration failed: {e}")
         return jsonify({"status": "error", "message": "Registration failed. Please try again."}), 500
@@ -821,14 +838,18 @@ def request_reset():
         return jsonify({"status": "error", "message": "Please enter your email."}), 400
 
     db = get_db_connection()
-    user = db.execute("SELECT 1 FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
+    user = db.execute("SELECT username FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
     db.close()
 
     if user:
         token = serializer.dumps(email, salt='password-reset')
         reset_url = url_for('reset_page', token=token, _external=True)
-        if not send_email("Password Reset - Buzzer Race", email,
-                          f"Reset your password here (link valid for 1 hour): {reset_url}"):
+        if not send_email("Reset your Buzzer Race password", email,
+                          f"Salve {user['username']},\n\n"
+                          f"Reset your password here (the link works for 1 hour):\n"
+                          f"{reset_url}\n\n"
+                          f"If you didn't ask to reset your password, you can ignore this email.\n\n"
+                          f"TBR"):
             return jsonify({"status": "error",
                             "message": "We couldn't send the email. Please try again later."}), 502
 
@@ -1066,8 +1087,8 @@ def open_reports(db):
 
 
 def unconfirmed_accounts(db):
-    rows = db.execute("SELECT id, username, email, level, created_at FROM users WHERE email_verified = 0 "
-                      "ORDER BY created_at IS NULL, created_at DESC").fetchall()
+    rows = db.execute("SELECT id, username, email, level, created_at, email_error FROM users WHERE email_verified = 0 "
+                      "ORDER BY email_error IS NULL, created_at IS NULL, created_at DESC").fetchall()
     return [dict(r) for r in rows]
 
 

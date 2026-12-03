@@ -108,6 +108,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const li = el('li', null, 'attention-row');
     const when = u.created_at ? `signed up ${new Date(u.created_at.replace(' ', 'T') + 'Z').toLocaleString()}` : 'sign-up date unknown';
     li.appendChild(el('div', `${u.username} (${u.level}), ${u.email}, ${when}`));
+    if (u.email_error) {
+      const failed = new Date(u.email_error.replace(' ', 'T') + 'Z').toLocaleString();
+      li.appendChild(el('div', `Confirmation email failed to send (${failed}). Resend it, or confirm the account yourself.`, 'warn'));
+    }
     const buttons = el('div', null, 'buttons');
     buttons.appendChild(actionButton('Confirm account', 'btn', async () => {
       await api('/admin/accounts/confirm', { id: u.id });
@@ -117,6 +121,7 @@ document.addEventListener('DOMContentLoaded', () => {
     buttons.appendChild(actionButton('Resend email', 'btn btn-quiet', async () => {
       await api('/admin/accounts/resend', { id: u.id });
       setAttentionMessage(`Sent a new confirmation email to ${u.email}.`, 'ok');
+      loadAttention();
     }));
     li.appendChild(buttons);
     return li;
@@ -130,8 +135,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const older = document.getElementById('older-accounts');
     reportsList.innerHTML = ''; accountsList.innerHTML = ''; olderList.innerHTML = '';
     data.reports.forEach(r => reportsList.appendChild(reportItem(r)));
-    const dated = data.unconfirmed.filter(u => u.created_at);
-    const undated = data.unconfirmed.filter(u => !u.created_at);
+    const dated = data.unconfirmed.filter(u => u.created_at || u.email_error);
+    const undated = data.unconfirmed.filter(u => !u.created_at && !u.email_error);
     dated.forEach(u => accountsList.appendChild(accountItem(u)));
     undated.forEach(u => olderList.appendChild(accountItem(u)));
     older.querySelector('summary').textContent = `${undated.length} older unconfirmed account${undated.length === 1 ? '' : 's'}`;

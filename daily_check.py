@@ -3,7 +3,8 @@
 
 Emails the admin account(s) only when there is something new:
   - rulings players have reported since the last email
-  - accounts still unconfirmed a day after signing up (each account is mentioned once)
+  - accounts still unconfirmed a day after signing up, or whose confirmation email failed
+    to send (each account is mentioned once)
 Both lists, with buttons to fix them, are on the admin page."""
 import os
 import sys
@@ -21,8 +22,11 @@ def main():
         cutoff = (datetime.utcnow() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
         new_reports = [r for r in ab.open_reports(db)
                        if db.execute("SELECT alerted FROM reports WHERE id = ?", (r["id"],)).fetchone()[0] == 0]
-        stuck = db.execute("SELECT id, username, email, level, created_at FROM users WHERE email_verified = 0 "
-                           "AND admin_alerted = 0 AND created_at IS NOT NULL AND created_at <= ?", (cutoff,)).fetchall()
+        # Unconfirmed for a day, or whose confirmation email couldn't be sent at all.
+        stuck = db.execute("SELECT id, username, email, level, created_at, email_error FROM users "
+                           "WHERE email_verified = 0 AND admin_alerted = 0 "
+                           "AND ((created_at IS NOT NULL AND created_at <= ?) OR email_error IS NOT NULL)",
+                           (cutoff,)).fetchall()
         if not new_reports and not stuck:
             print("Nothing new needs attention.")
             return
@@ -39,10 +43,11 @@ def main():
                     lines.append(f"    Their note: {r['note']}")
             lines.append("")
         if stuck:
-            lines.append(f"Accounts still unconfirmed a day after signing up ({len(stuck)}):")
+            lines.append(f"Unconfirmed accounts ({len(stuck)}):")
             for u in stuck:
-                lines.append(f"  - {u['username']} ({u['level']}), {u['email']}, signed up {u['created_at']} UTC")
-            lines.append("They may not be getting the confirmation email (school email filters often block it).")
+                failed = f"; the confirmation email FAILED to send ({u['email_error']} UTC)" if u["email_error"] else ""
+                lines.append(f"  - {u['username']} ({u['level']}), {u['email']}, signed up {u['created_at']} UTC{failed}")
+            lines.append("If an email didn't fail, it may have been caught by a school email filter.")
             lines.append("")
         lines.append(f"Accept or reject reports, and confirm accounts or resend the email, here:\n{SITE_URL}/admin/questions")
         body = "\n".join(lines)

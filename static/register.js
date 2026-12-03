@@ -72,7 +72,8 @@ document.addEventListener("DOMContentLoaded", () => {
       let data = {};
       try { data = await res.json(); } catch (err) { /* non-JSON */ }
       if (data.status === "success") {
-        say("Account created. Check your email (and spam folder) for the confirmation link.", "ok");
+        say(data.message || "Account created. Check your email (and spam folder) for the confirmation link.",
+            data.email_sent === false ? "error" : "ok");
         form.reset();
       } else {
         say(data.message || "Registration failed.", "error");
