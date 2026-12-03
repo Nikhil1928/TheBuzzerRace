@@ -68,8 +68,9 @@ app.config.update({
     "SESSION_COOKIE_SECURE": True,
     "SESSION_COOKIE_SAMESITE": "Lax",
     "WTF_CSRF_TIME_LIMIT": None,  # token lives as long as the session
-    'MAIL_SERVER': 'smtp.mailgun.org',
-    'MAIL_PORT': 587,
+    # The mail provider is set in .env (MAIL_SERVER/MAIL_PORT); Mailgun stays the default.
+    'MAIL_SERVER': os.environ.get("MAIL_SERVER", "smtp.mailgun.org"),
+    'MAIL_PORT': int(os.environ.get("MAIL_PORT", "587")),
     'MAIL_USE_TLS': True,
     'MAIL_USERNAME': os.environ.get("MAIL_USERNAME"),
     'MAIL_PASSWORD': os.environ.get("MAIL_PASSWORD"),
@@ -169,7 +170,11 @@ def send_email(subject, recipient, body):
         mail.send(msg)
         return True
     except Exception as e:
-        log(f"Email to {recipient} failed: {e}")
+        # When the mail server refuses a message, closing the connection afterwards can raise a
+        # second, vaguer error ("Connection unexpectedly closed"); log the server's real reason too.
+        first = e.__context__ or e.__cause__
+        reason = f"{e!r}" + (f" after {first!r}" if first else "")
+        log(f"Email to {recipient} failed: {reason}")
         return False
 
 
