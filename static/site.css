@@ -232,6 +232,9 @@ p { margin: 0 0 14px; }
 .message.error, .message.is-error { color: var(--bad); }
 .message.ok, .message.is-ok { color: var(--good); }
 .message.warn { color: var(--warn); }
+.problems li.warn { color: var(--warn); }
+#rows-table tr.row-long td { background: #fff6e0; }
+.status-short .need { font-weight: 500; padding-left: 10px; }
 
 .form-links {
   display: flex;
@@ -369,6 +372,10 @@ p { margin: 0 0 14px; }
 .chip-label { flex: none; color: var(--muted); font-size: 0.92rem; }
 /* Shrinks to fit the first line; script.js (fitChipLists) places any wrapped buttons under that line. */
 .chip-list { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+@media (max-width: 520px) {
+  /* Phones: one button per line, every button starting at the same left edge. */
+  .chip-list { flex-direction: column; align-items: flex-start; }
+}
 .round-chip {
   display: inline-flex;
   align-items: baseline;

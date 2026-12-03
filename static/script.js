@@ -200,6 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const chips = [...list.children];
       chips.forEach(c => { c.style.marginLeft = ''; });
       if (chips.length < 2 || !list.offsetParent) return;
+      if (getComputedStyle(list).flexDirection === 'column') return;  // phones: CSS stacks them
       const toRows = () => {
         const rows = [];
         chips.forEach(c => {
@@ -228,6 +229,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   let fitTimer;
   window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitChipLists, 100); });
+  // The page font can arrive after the buttons are first laid out; measure again once it has.
+  if (document.fonts) {
+    document.fonts.ready.then(fitChipLists);
+    document.fonts.addEventListener('loadingdone', fitChipLists);
+  }
 
   function renderLevels(levels) {
     const box = document.getElementById('levels');

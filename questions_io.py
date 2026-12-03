@@ -143,21 +143,52 @@ FULL_TIEBREAKERS = 5
 CATEGORY_SIZE = 5
 
 
-def shortfalls(counts):
-    """What a level still needs, as short notes. [] means ready; empty levels say so."""
-    main, tb, cats = counts["main"], counts["tiebreaker"], counts.get("categories") or {}
-    if not main and not tb and not any(cats.values()):
-        return ["nothing loaded yet"]
+# How long a question can be and still show properly: on a typical phone (about 390x664 of
+# usable screen) roughly 60 words fit before the Buzz button is pushed off the bottom.
+LONG_QUESTION_WORDS = 60
+LONG_QUESTION_CHARS = 360
+
+
+def length_warnings(rows):
+    """Notes (not errors) for questions too long to show properly on a phone.
+    Numbers match the # column of the admin preview table."""
     out = []
-    if main != FULL_MAIN:
-        out.append(f"{main} of {FULL_MAIN} main questions")
-    if tb != FULL_TIEBREAKERS:
-        out.append(f"{tb} of {FULL_TIEBREAKERS} tiebreakers")
-    for cat in CATEGORIES:
-        n = cats.get(cat, 0)
-        if n and n != CATEGORY_SIZE:
-            out.append(f"{cat.capitalize()} {n} of {CATEGORY_SIZE}")
+    for i, r in enumerate(rows, 1):
+        text = re.sub(r"[<>]", "", r["question"])
+        words, chars = len(text.split()), len(text)
+        if words > LONG_QUESTION_WORDS or chars > LONG_QUESTION_CHARS:
+            out.append(f"#{i}: {words} word{'' if words == 1 else 's'} ({chars} characters). On a typical phone, questions over "
+                       f"{LONG_QUESTION_WORDS} words push the Buzz button below the screen, so players must scroll.")
     return out
+
+
+def _need(have, want, what):
+    """'3 more main questions' / '1 main question too many' / None when exactly right."""
+    n = abs(have - want)
+    noun = what[:-1] if n == 1 and what.endswith("s") else what
+    if have < want:
+        return f"{n} more {noun}"
+    if have > want:
+        return f"{n} {noun} too many"
+    return None
+
+
+def shortfalls(counts, difficulty=None):
+    """What a level still needs, counting down. Every part of the week is always listed
+    until it's complete: the full round, then each category round offered at that level.
+    [] means ready."""
+    cats = counts.get("categories") or {}
+    out = [_need(counts["main"], FULL_MAIN, "main questions"),
+           _need(counts["tiebreaker"], FULL_TIEBREAKERS, "tiebreakers")]
+    offered = CATEGORIES_BY_DIFFICULTY.get(difficulty, ())
+    for cat in sorted(CATEGORIES):
+        n = cats.get(cat, 0)
+        if cat in offered or n:
+            if n < CATEGORY_SIZE:
+                out.append(f"{cat.capitalize()}: {CATEGORY_SIZE - n} more")
+            elif n > CATEGORY_SIZE:
+                out.append(f"{cat.capitalize()}: {n - CATEGORY_SIZE} too many")
+    return [x for x in out if x]
 
 
 def combine(existing, new, replace=False):

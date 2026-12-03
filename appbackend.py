@@ -21,7 +21,7 @@ import pytz
 
 from answer_check import is_correct, display_answer
 from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine,
-                          CATEGORIES, CATEGORIES_BY_DIFFICULTY)
+                          CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("QUIZ_DB_PATH", os.path.join(BASE_DIR, "quiz.db"))
@@ -943,14 +943,14 @@ def admin_overview():
         "weeks": [{
             "week": w,
             "starts": week_start(w).strftime("%a %d %b %Y"),
-            "levels": {d: level_status(counts.get((w, d), empty_counts())) for d in DIFFICULTIES},
+            "levels": {d: level_status(counts.get((w, d), empty_counts()), d) for d in DIFFICULTIES},
         } for w in weeks],
     })
 
 
-def level_status(counts):
+def level_status(counts, difficulty):
     """Counts plus what's still missing ("short": [] means ready)."""
-    return dict(counts, short=shortfalls(counts))
+    return dict(counts, short=shortfalls(counts, difficulty))
 
 
 def _parse_request():
@@ -980,9 +980,10 @@ def admin_preview():
             "week": w, "difficulty": d, "starts": week_start(w).strftime("%a %d %b %Y"),
             "main": c["main"], "tiebreaker": c["tiebreaker"], "categories": c["categories"],
             "already_loaded": before,
-            "after_save": level_status(combine(before, c, replace)),
+            "after_save": level_status(combine(before, c, replace), d),
         })
-    return jsonify({"status": "success", "rows": rows, "problems": problems, "groups": groups})
+    return jsonify({"status": "success", "rows": rows, "problems": problems, "groups": groups,
+                    "long": length_warnings(rows)})
 
 
 @app.route("/admin/questions/save", methods=["POST"])
@@ -1002,7 +1003,7 @@ def admin_save():
     finally:
         db.close()
     log(f"Admin {session.get('username')} saved {len(rows)} questions")
-    levels = [dict(level_status(counts.get((w, d), empty_counts())), week=w, difficulty=d)
+    levels = [dict(level_status(counts.get((w, d), empty_counts()), d), week=w, difficulty=d)
               for (w, d) in sorted(summarize(rows))]
     return jsonify({"status": "success", "saved": len(rows), "levels": levels})
 

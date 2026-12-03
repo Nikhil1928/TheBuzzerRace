@@ -44,10 +44,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // One line saying whether a level is ready to play, from the server's "short" list.
+  // In the weeks table (tag 'div') each need goes on its own line, counting down as questions are added.
   function statusLine(short, tag = 'div') {
-    return short.length
-      ? el(tag, `Needs: ${short.join('; ')}`, 'status-short')
-      : el(tag, 'Ready', 'status-ready');
+    if (!short.length) return el(tag, 'Ready', 'status-ready');
+    if (tag !== 'div') return el(tag, `Needs: ${short.join('; ')}`, 'status-short');
+    const box = el('div', null, 'status-short');
+    box.appendChild(el('div', 'Needs:'));
+    short.forEach(s => box.appendChild(el('div', s, 'need')));
+    return box;
   }
 
   function setMessage(text, kind = '') {
@@ -164,6 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const td = el('td');
         if (c.main === 0 && c.tiebreaker === 0 && catTotal(c) === 0) {
           td.appendChild(el('span', w.week >= currentWeek ? 'none yet' : '—', w.week >= currentWeek ? 'missing' : 'muted'));
+          if (w.week >= currentWeek) td.appendChild(statusLine(c.short));
         } else {
           td.appendChild(el('span', `${c.main} + ${c.tiebreaker} tb`));
           if (catTotal(c)) td.appendChild(el('div', catList(c.categories, CAT_SHORT), 'cell-cats'));
@@ -264,10 +269,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     data.problems.forEach(p => problemsList.appendChild(el('li', p)));
+    const long = data.long || [];
+    long.forEach(p => problemsList.appendChild(el('li', `Long question ${p}`, 'warn')));
 
     const groups = document.getElementById('groups');
     groups.innerHTML = '';
-    let warnings = 0;
+    let warnings = long.length;
     data.groups.forEach(g => {
       const li = el('li');
       li.appendChild(el('strong', `Week ${g.week} ${g.difficulty}`));
@@ -292,6 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
     data.rows.forEach((r, i) => {
       const tr = el('tr');
       [i + 1, r.week, r.difficulty, r.series, r.category ? CAT_NAME[r.category] : '', r.question, r.answer].forEach(v => tr.appendChild(el('td', String(v))));
+      if (long.some(p => p.startsWith(`#${i + 1}:`))) tr.classList.add('row-long');
       tbody.appendChild(tr);
     });
     if (data.rows.length) preview.classList.remove('hidden');
@@ -301,7 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (data.rows.length) {
       checkedText = JSON.stringify(payload());
       saveBtn.disabled = false;
-      setMessage(`${data.rows.length} questions look good${warnings ? ' (see the notes below)' : ''}. Click Save to add them.`, warnings ? 'warn' : 'ok');
+      setMessage(`${data.rows.length} questions look good${warnings ? ' (see the notes)' : ''}. Click Save to add them.`, warnings ? 'warn' : 'ok');
     } else {
       setMessage('No questions found.', 'error');
     }
