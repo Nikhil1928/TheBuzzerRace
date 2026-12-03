@@ -21,7 +21,8 @@ import pytz
 
 from answer_check import is_correct, display_answer
 from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine,
-                          CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings)
+                          CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings,
+                          FULL_MAIN, FULL_TIEBREAKERS, CATEGORY_SIZE)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("QUIZ_DB_PATH", os.path.join(BASE_DIR, "quiz.db"))
@@ -278,10 +279,16 @@ def round_status(db, user_id, week, reg_level, difficulty):
     """What this player can do at one level this week.
     Rules: the full round (10 + tiebreakers) and the 5-question category rounds
     overlap, so starting either kind closes the other for that level and week.
-    Category rounds can each be played once."""
+    Category rounds can each be played once.
+    A round only opens once all its questions are loaded (FULL_MAIN main questions and
+    FULL_TIEBREAKERS tiebreakers, or CATEGORY_SIZE in a category), so a week can be filled in
+    over several sittings without players seeing a half-written round."""
     allowed = reg_level not in ALLOWED_DIFFICULTIES_BY_LEVEL or difficulty in ALLOWED_DIFFICULTIES_BY_LEVEL[reg_level]
-    full_count = db.execute("SELECT COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? AND series = 'main'",
-                            (week, difficulty)).fetchone()[0]
+    series_counts = dict(db.execute(
+        "SELECT series, COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? GROUP BY series",
+        (week, difficulty)).fetchall())
+    full_count = series_counts.get("main", 0)
+    full_ready = full_count >= FULL_MAIN and series_counts.get("tiebreaker", 0) >= FULL_TIEBREAKERS
     cat_counts = dict(db.execute(
         "SELECT category, COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
         "AND category IS NOT NULL GROUP BY category", (week, difficulty)).fetchall())
@@ -294,7 +301,7 @@ def round_status(db, user_id, week, reg_level, difficulty):
     any_category_started = any(c is not None for c in started | played)
     full_started = None in started or None in played
 
-    def status(category, count):
+    def status(category, ready):
         if not allowed:
             return "not_allowed"
         if category in played:
@@ -305,22 +312,27 @@ def round_status(db, user_id, week, reg_level, difficulty):
             return "locked"
         if category is not None and full_started:
             return "locked"
-        return "open" if count else "no_questions"
+        return "open" if ready else "no_questions"
 
     return {
         "difficulty": difficulty,
-        "full": {"status": status(None, full_count), "count": full_count},
-        "categories": [{"category": c, "status": status(c, cat_counts.get(c, 0)), "count": cat_counts.get(c, 0)}
+        "full": {"status": status(None, full_ready), "count": full_count},
+        "categories": [{"category": c, "status": status(c, cat_counts.get(c, 0) >= CATEGORY_SIZE), "count": cat_counts.get(c, 0)}
                        for c in CATEGORIES_BY_DIFFICULTY[difficulty]],
     }
 
 
 def available_difficulties(db, week):
-    rows = db.execute(
-        "SELECT DISTINCT LOWER(difficulty) AS d FROM questions WHERE week = ? AND series = 'main'",
-        (week,)
-    ).fetchall()
-    return sorted({r["d"] for r in rows if r["d"] in DIFFICULTIES}, key=DIFFICULTIES.index)
+    """Levels with at least one complete round (full or category) this week."""
+    out = []
+    for d in DIFFICULTIES:
+        series = dict(db.execute("SELECT series, COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+                                 "GROUP BY series", (week, d)).fetchall())
+        cats = db.execute("SELECT COUNT(*) FROM questions WHERE week = ? AND LOWER(difficulty) = ? AND category IS NOT NULL "
+                          "GROUP BY category HAVING COUNT(*) >= ?", (week, d, CATEGORY_SIZE)).fetchall()
+        if (series.get("main", 0) >= FULL_MAIN and series.get("tiebreaker", 0) >= FULL_TIEBREAKERS) or cats:
+            out.append(d)
+    return out
 
 
 init_db()
@@ -498,6 +510,9 @@ def game_start():
         tbs = [{"q": r["question"], "a": r["answer"], "tb": True} for r in rows if r["series"] == "tiebreaker"]
         random.shuffle(main)
         random.shuffle(tbs)
+        # A round is always its set size; if extra questions were loaded by mistake, play a random set.
+        main = main[:FULL_MAIN if category is None else CATEGORY_SIZE]
+        tbs = tbs[:FULL_TIEBREAKERS]
         cur = db.execute(
             "INSERT INTO games (user_id, username, week, difficulty, category, questions, main_count) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
