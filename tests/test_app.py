@@ -360,6 +360,7 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     P("/admin/questions/save", {"week": W + 30, "text": dbl})
     gd = P("/admin/questions/preview", {"week": W + 30, "text": "One more\tA\tadv\tmain\tlanguage"}).json["groups"][0]
     check(gd["already_loaded"]["total"] == 9 and gd["after_save"]["total"] == 10, "already loaded counts each question once: %s" % gd["already_loaded"])
+    check(gd["total"] == 1 and gd["main"] == 1 and gd["categories"] == {"language": 1}, "preview says what's being added: %s" % {k: gd[k] for k in ("total", "main", "categories")})
     pv2 = P("/admin/questions/preview", {"week": W + 4, "text": more, "replace": True}).json
     check(pv2["groups"][0]["after_save"]["main"] == 6 and pv2["groups"][0]["after_save"]["tiebreaker"] == 4, "preview with replace ignores what's loaded")
     sv = P("/admin/questions/save", {"week": W + 4, "text": more}).json

@@ -559,6 +559,8 @@ textarea.input { font-family: ui-monospace, Menlo, Consolas, monospace; font-siz
 .buttons { display: flex; gap: 10px; margin: 16px 0 8px; }
 .problems { color: var(--bad); padding-left: 20px; }
 .groups { padding-left: 20px; }
+.groups li.group { margin-bottom: 12px; line-height: 1.5; }
+.groups li.group > div + div { margin-top: 2px; }
 .warn { color: var(--warn); }
 .note { color: var(--muted); }
 .viewer { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }

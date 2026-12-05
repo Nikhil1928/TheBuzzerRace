@@ -1020,7 +1020,7 @@ def admin_preview():
         before = existing.get((w, d), empty_counts())
         groups.append({
             "week": w, "difficulty": d, "starts": week_start(w).strftime("%a %d %b %Y"),
-            "main": c["main"], "tiebreaker": c["tiebreaker"], "categories": c["categories"],
+            "main": c["main"], "tiebreaker": c["tiebreaker"], "categories": c["categories"], "total": c["total"],
             "already_loaded": before,
             "after_save": level_status(combine(before, c, replace), d),
         })

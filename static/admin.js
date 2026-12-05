@@ -280,22 +280,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const groups = document.getElementById('groups');
     groups.innerHTML = '';
     let warnings = long.length;
+    // One block per week and level: what's being added, what's already saved, what's still missing.
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
     data.groups.forEach(g => {
-      const li = el('li');
-      li.appendChild(el('strong', `Week ${g.week} ${g.difficulty}`));
-      li.appendChild(el('span', ` (starts ${g.starts}): full round ${g.main} main + ${g.tiebreaker} tiebreaker`));
-      if (Object.keys(g.categories || {}).length) li.appendChild(el('span', `; category rounds: ${catList(g.categories, CAT_NAME)}`));
+      const li = el('li', null, 'group');
+      li.appendChild(el('div', null, 'group-head')).append(
+        el('strong', `Week ${g.week} ${cap(g.difficulty)}`), el('span', ` (starts ${g.starts})`, 'muted'));
+
+      const kinds = [];
+      if (g.main) kinds.push(`${g.main} main`);
+      if (g.tiebreaker) kinds.push(plural(g.tiebreaker, 'tiebreaker'));
+      const catOnly = g.total - g.main - g.tiebreaker;  // category questions outside the full round
+      if (catOnly > 0) kinds.push(`${catOnly} category-only`);
+      const cats = Object.keys(g.categories || {}).length ? `; counts toward ${catList(g.categories, CAT_NAME)}` : '';
+      li.appendChild(el('div', `Adding: ${plural(g.total, 'question')} (${kinds.join(', ')}${cats})`));
+
       const had = g.already_loaded.total;  // a question can be both main and in a category: don't add those up
       if (had) {
-        const note = replaceBox.checked
-          ? ` — will replace the ${had} already loaded`
-          : ` — ${had} already loaded; these will be added on top (tick "Replace" to swap them)`;
-        li.appendChild(el('span', note, replaceBox.checked ? 'note' : 'warn'));
-        if (!replaceBox.checked) warnings++;
+        if (replaceBox.checked) warnings++;  // deleting saved questions deserves a second look
+        li.appendChild(replaceBox.checked
+          ? el('div', `Already saved: ${plural(had, 'question')}. These will be deleted and replaced by the new ones.`, 'warn')
+          : el('div', `Already saved: ${plural(had, 'question')}. The new ones are added to these (tick "Replace" to swap them out instead).`, 'note'));
+      } else {
+        li.appendChild(el('div', 'Already saved: none yet.', 'note'));
       }
+
       const after = g.after_save.short;
-      li.appendChild(el('span', ' — after saving: '));
-      li.appendChild(statusLine(after, 'span'));
+      li.appendChild(after.length
+        ? el('div', `Still needed after this: ${after.join(' · ')}`, 'status-short')
+        : el('div', 'After this: ready, every round complete.', 'status-ready'));
       groups.appendChild(li);
     });
 
@@ -314,7 +328,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (data.rows.length) {
       checkedText = JSON.stringify(payload());
       saveBtn.disabled = false;
-      setMessage(`${data.rows.length} questions look good${warnings ? ' (see the notes)' : ''}. Click Save to add them.`, warnings ? 'warn' : 'ok');
+      setMessage(`${data.rows.length === 1 ? '1 question looks' : `${data.rows.length} questions look`} good${warnings ? ' (see the notes)' : ''}. Click Save to add ${data.rows.length === 1 ? 'it' : 'them'}.`, warnings ? 'warn' : 'ok');
     } else {
       setMessage('No questions found.', 'error');
     }
