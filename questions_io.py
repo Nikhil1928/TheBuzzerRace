@@ -135,7 +135,9 @@ def parse_questions(text, default_week=None):
 
 
 def empty_counts():
-    return {"main": 0, "tiebreaker": 0, "categories": {}}
+    # "total" is the number of questions; a question can count toward both the full round
+    # (main/tiebreaker) and a category round, so the other numbers mustn't be added together.
+    return {"main": 0, "tiebreaker": 0, "categories": {}, "total": 0}
 
 
 FULL_MAIN = 10
@@ -197,7 +199,8 @@ def combine(existing, new, replace=False):
     cats = dict(base.get("categories") or {})
     for k, v in (new.get("categories") or {}).items():
         cats[k] = cats.get(k, 0) + v
-    return {"main": base["main"] + new["main"], "tiebreaker": base["tiebreaker"] + new["tiebreaker"], "categories": cats}
+    return {"main": base["main"] + new["main"], "tiebreaker": base["tiebreaker"] + new["tiebreaker"], "categories": cats,
+            "total": base.get("total", 0) + new.get("total", 0)}
 
 
 def summarize(rows):
@@ -206,6 +209,7 @@ def summarize(rows):
     out = {}
     for r in rows:
         c = out.setdefault((r["week"], r["difficulty"]), empty_counts())
+        c["total"] += 1
         if r["series"] in ("main", "tiebreaker"):
             c[r["series"]] += 1
         if r.get("category"):

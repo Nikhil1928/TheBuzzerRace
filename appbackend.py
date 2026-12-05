@@ -953,6 +953,7 @@ def week_counts(db):
         except (TypeError, ValueError):
             continue
         c = counts.setdefault((w, r["d"]), empty_counts())
+        c["total"] += r["n"]
         if r["series"] in ("main", "tiebreaker"):
             c[r["series"]] += r["n"]
         if r["category"]:

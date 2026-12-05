@@ -285,7 +285,7 @@ document.addEventListener('DOMContentLoaded', () => {
       li.appendChild(el('strong', `Week ${g.week} ${g.difficulty}`));
       li.appendChild(el('span', ` (starts ${g.starts}): full round ${g.main} main + ${g.tiebreaker} tiebreaker`));
       if (Object.keys(g.categories || {}).length) li.appendChild(el('span', `; category rounds: ${catList(g.categories, CAT_NAME)}`));
-      const had = g.already_loaded.main + g.already_loaded.tiebreaker + catTotal(g.already_loaded);
+      const had = g.already_loaded.total;  // a question can be both main and in a category: don't add those up
       if (had) {
         const note = replaceBox.checked
           ? ` — will replace the ${had} already loaded`

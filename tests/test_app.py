@@ -355,6 +355,11 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     check(g["after_save"]["main"] == 8 and g["after_save"]["tiebreaker"] == 5 and g["after_save"]["categories"] == {"mythology": 5, "history": 1},
           "preview combines with what's loaded: %s" % g["after_save"])
     check(g["after_save"]["short"] == ["2 more main questions", "History: 4 more", "Language: 5 more"], "preview after-save shortfalls: %s" % g["after_save"]["short"])
+    # A question can be both a main question and in a category: "already loaded" must count it once
+    dbl = "\n".join([f"Dual main {i}\tA\tadv\tmain\thistory" for i in range(7)] + [f"Dual tie {i}\t4\tadv\ttb\tlanguage" for i in range(2)])
+    P("/admin/questions/save", {"week": W + 30, "text": dbl})
+    gd = P("/admin/questions/preview", {"week": W + 30, "text": "One more\tA\tadv\tmain\tlanguage"}).json["groups"][0]
+    check(gd["already_loaded"]["total"] == 9 and gd["after_save"]["total"] == 10, "already loaded counts each question once: %s" % gd["already_loaded"])
     pv2 = P("/admin/questions/preview", {"week": W + 4, "text": more, "replace": True}).json
     check(pv2["groups"][0]["after_save"]["main"] == 6 and pv2["groups"][0]["after_save"]["tiebreaker"] == 4, "preview with replace ignores what's loaded")
     sv = P("/admin/questions/save", {"week": W + 4, "text": more}).json
