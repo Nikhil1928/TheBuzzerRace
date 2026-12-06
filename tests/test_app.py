@@ -1,4 +1,4 @@
-import os, sys, sqlite3, tempfile, re
+import os, sys, sqlite3, tempfile, re, json
 from unittest import mock
 
 tmp = tempfile.mkdtemp()
@@ -321,6 +321,22 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
         check(statuses(cL)[1]["language"] == "open", "opens once 5 are in")
         gl = PL("/game/start", {"difficulty": "advanced", "category": "language"}).json
         check(gl["main_count"] == 5 and gl["tiebreaker_count"] == 0, "6 loaded by mistake: the round still plays 5")
+
+        # Each player gets their own random order; tiebreakers still come after all main questions
+        orders = []
+        for name in ("shuffle_a", "shuffle_b", "shuffle_c"):
+            con2.execute("INSERT INTO users (username, password_hash, level, email, email_verified) VALUES (?,?,?,?,1)",
+                         (name, ab.generate_password_hash("secret1"), "Novice", f"{name}@x.com"))
+            con2.commit()
+            cS, PS = login_as(name)
+            gs = PS("/game/start", {"difficulty": "novice"}).json
+            qs = json.loads(con2.execute("SELECT questions FROM games WHERE id = ?", (gs["game_id"],)).fetchone()[0])
+            check([q["tb"] for q in qs] == [False] * gs["main_count"] + [True] * gs["tiebreaker_count"], "tiebreakers after main questions")
+            orders.append([q["q"] for q in qs])
+        uploaded = [q for (q,) in con2.execute("SELECT question FROM questions WHERE week = ? AND difficulty = 'novice' "
+                                               "AND series IN ('main', 'tiebreaker') ORDER BY series = 'tiebreaker', rowid", (W,))]
+        check(len({tuple(o) for o in orders}) > 1 and any(o != uploaded for o in orders),
+              "question order is shuffled per player, not the upload order")
 
     lb_full = c.get(f"/leaderboard?week={W}", **base).json["scores"]
     lb_myth = c.get(f"/leaderboard?week={W}&category=mythology", **base).json["scores"]
