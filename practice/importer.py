@@ -27,6 +27,9 @@ class ReadError(ValueError):
 
 
 # ───────────── PDF → paragraphs ─────────────
+_INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+
+
 def _style(fontname: str) -> tuple[bool, bool]:
     name = (fontname or "").split("+")[-1].lower()
     bold = any(k in name for k in ("bold", "black", "heavy", "semibold", "demi"))
@@ -57,6 +60,9 @@ def _page_lines(page):
     words = page.extract_words(extra_attrs=["fontname", "size"], x_tolerance=1.5, y_tolerance=2.5,
                                keep_blank_chars=False, use_text_flow=False)
     segs = _underlines(page)
+    for w in words:            # zero-width spaces and soft hyphens (Google Docs PDFs are full of them)
+        w["text"] = _INVISIBLE.sub("", w["text"])
+    words = [w for w in words if w["text"].strip()]
     words.sort(key=lambda w: (round(w["top"], 1), w["x0"]))
     lines = []
     for w in words:
@@ -81,8 +87,8 @@ def _page_lines(page):
             u = _is_underlined(w, segs)
             gap = (w["x0"] - prev["x1"]) if prev else 0
             if prev is not None and gap > 0.12 * w["size"]:      # a real space, not a font change mid-word
-                space_style = runs[-1] if runs and runs[-1]["u"] and u else {"b": False, "i": False, "u": False}
-                runs.append({"t": " ", "b": space_style["b"], "i": False, "u": space_style["u"]})
+                last = runs[-1]                          # a space inside a bold / italic / underlined phrase keeps the style
+                runs.append({"t": " ", "b": last["b"] and b, "i": last["i"] and i, "u": last["u"] and u})
             runs.append({"t": w["text"], "b": b, "i": i, "u": u})
             prev = w
         out.append({
@@ -177,18 +183,30 @@ def _pdf_paragraphs(data: bytes) -> list[_Para]:
 
 
 # ───────────── splitting a file into rounds ─────────────
-def _looks_like_header(p: _Para) -> bool:
-    t = p.text.strip()
-    return (0 < len(t) <= 90 and not p.right and not starts_answer(t)
-            and not TOSSUP_RE.match(t) and not BONUS_RE.match(t) and not t.endswith("?"))
+def _is_question_start(p: _Para) -> bool:
+    return bool(TOSSUP_RE.match(p.text) or BONUS_RE.match(p.text))
 
 
-def starts_answer(t: str) -> bool:
-    return t.startswith("[") or t.upper() == t and any(c.isalpha() for c in t) and len(t.split()) <= 12 and not re.search(r"round|prelim|semi|final|novice|intermediate|advanced|upper|level|division", t, re.I)
+def _header_start(paras: list[_Para], i: int, floor: int) -> int:
+    """Index where the title block of the round starting at paras[i] ("1. ...") begins.
+    Walks back over short title-like lines ("2019 PRINCETON CERTAMEN", "ADVANCED", "ROUND TWO"),
+    stopping at the previous round's last answerline (a line right after a question or bonus)
+    or at a bracketed note ("[Do not accept ...]")."""
+    j = i
+    while j - 1 > floor and i - j < 5:
+        p = paras[j - 1]
+        t = p.text.strip()
+        if not t or len(t) > 90 or p.right or _is_question_start(p) or t[0] in "([{" or t.endswith("?"):
+            break
+        if j - 2 >= 0 and (_is_question_start(paras[j - 2]) or paras[j - 2].text.strip().endswith("?")):
+            break                                  # p answers the question before it
+        j -= 1
+    return j
 
 
 def split_by_numbering(paras: list[_Para]) -> list[list[_Para]]:
-    """Start a new round wherever toss-up numbering goes back to 1 after at least 3 questions."""
+    """Start a new round wherever toss-up numbering goes back to 1: after at least 3 questions, or
+    after fewer when a title line ("Extra Questions", "ROUND TWO") sits right before the new 1."""
     starts = []
     top = 0
     for i, p in enumerate(paras):
@@ -196,12 +214,11 @@ def split_by_numbering(paras: list[_Para]) -> list[list[_Para]]:
         if not m or p.right or not m.group(1):
             continue
         n = int(m.group(1))
-        if n == 1 and top >= 3:
-            j = i
-            while j > 0 and i - j < 4 and _looks_like_header(paras[j - 1]) and (not starts or j - 1 > starts[-1]):
-                j -= 1
-            starts.append(j)
-            top = 0
+        if n == 1 and top >= 1:
+            h = _header_start(paras, i, starts[-1] if starts else 0)
+            if top >= 3 or h < i:              # after a short section only if a title line comes first
+                starts.append(h)
+                top = 0
         top = max(top, n)
     if not starts:
         return [paras]
@@ -209,12 +226,49 @@ def split_by_numbering(paras: list[_Para]) -> list[list[_Para]]:
     return [paras[a:b] for a, b in zip(bounds, bounds[1:]) if paras[a:b]]
 
 
+def _header_lines(ps: list[_Para]) -> list[str]:
+    out = []
+    for p in ps:
+        if _is_question_start(p):
+            break
+        t = " ".join(p.text.split())
+        if t and len(t) <= 90:
+            out.append(t)
+    return out[-4:]
+
+
+def _nice(t: str) -> str:
+    """ALL-CAPS words in a title read better in title case ("ADVANCED" -> "Advanced"); numbers stay."""
+    return " ".join(w.title() if w.isupper() and len(w) > 1 and not re.fullmatch(r"[IVXL]+", w) else w for w in t.split())
+
+
+def _titles(groups: list[list[_Para]]):
+    """(event name or "", [title per round]). A first header line repeated at the top of several
+    rounds ("2019 PRINCETON CERTAMEN") is the event; the rest of each block is the round's title."""
+    heads = [_header_lines(g) for g in groups]
+    firsts = Counter(h[0] for h in heads if len(h) >= 2)
+    event = next((t for t, n in firsts.most_common(1) if n >= 2), "")
+    titles = []
+    for h in heads:
+        rest = h[1:] if (event and h and h[0] == event and len(h) >= 2) else h
+        titles.append(" — ".join(_nice(x) for x in rest) if rest else "")
+    if not event and len(groups) == 1 and len(heads[0]) >= 2:
+        titles = [" — ".join(_nice(x) for x in heads[0])]
+    return _nice(event), titles
+
+
 def _questions(packet):
     return sum(1 for it in packet.items if it.kind == "question")
 
 
 def read_rounds(data: bytes, filename: str) -> list[tuple[str, object]]:
-    """[(title, Packet)] for every round found in one uploaded file, in order."""
+    """[(title, Packet)] for every round found in one uploaded file, in order.
+    read_rounds.event holds the event name found at the top of the rounds, if any."""
+    return read_file(data, filename)[1]
+
+
+def read_file(data: bytes, filename: str):
+    """(event name or "", [(title, Packet)]) for one uploaded file."""
     name = filename.lower()
     stem = re.sub(r"\.(docx|pdf)$", "", filename.rsplit("/", 1)[-1], flags=re.I).strip()
     if name.endswith(".docx"):
@@ -228,7 +282,7 @@ def read_rounds(data: bytes, filename: str) -> list[tuple[str, object]]:
             groups = []
             for s in slices:
                 ps = _read_paragraphs(io.BytesIO(s["data"]))
-                groups.extend(split_by_numbering(ps) if len(split_by_numbering(ps)) > 1 else [ps])
+                groups.extend(split_by_numbering(ps))
         else:
             try:
                 groups = split_by_numbering(_read_paragraphs(io.BytesIO(data)))
@@ -239,16 +293,17 @@ def read_rounds(data: bytes, filename: str) -> list[tuple[str, object]]:
     else:
         raise ReadError("Only Word (.docx) and PDF files can be read.")
 
+    event, titles = _titles(groups)
     out = []
-    for k, ps in enumerate(groups):
+    for ps, head in zip(groups, titles):
         packet = _parse_paragraphs(ps, title_hint="")
         if not _questions(packet):
             continue
-        title = " ".join((packet.title or "").split())[:80]
+        title = head or " ".join((packet.title or "").split())
         if not title or TOSSUP_RE.match(title):
             title = stem if len(groups) == 1 else f"{stem} – round {len(out) + 1}"
-        packet.title = title
-        out.append((title, packet))
+        packet.title = title[:80]
+        out.append((packet.title, packet))
     if len(out) > MAX_ROUNDS:
         raise ReadError(f"That file seems to hold {len(out)} rounds; {MAX_ROUNDS} is the most one upload can take.")
-    return out
+    return event[:80], out

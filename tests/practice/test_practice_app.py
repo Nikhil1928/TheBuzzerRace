@@ -313,3 +313,19 @@ def test_pdf_keeps_formatting_and_answers():
     assert q1.tossup.html == "<b>Who</b> was the first king of Rome?"
     assert "".join(r.t for r in q1.tossup.answer) == "ROMULUS"
     assert [b.label for b in q1.bonuses] == ["B1"] and "".join(r.t for r in q1.bonuses[0].answer) == "REX"
+
+
+def test_tournament_pdf_titles_event_and_invisible_characters():
+    """Shaped like a real tournament packet: the same title block above every round, extra
+    questions after each round, and zero-width spaces from Google Docs."""
+    from practice.importer import read_file
+    pdf = open(os.path.join(os.path.dirname(__file__), "fixtures", "event_rounds.pdf"), "rb").read()
+    event, rounds = read_file(pdf, "event_rounds.pdf")
+    assert event == "2020 Test Certamen"
+    assert [(t, sum(1 for i in p.items if i.kind == "question")) for t, p in rounds] == [
+        ("Advanced — Round One", 4), ("Extra Questions - Advanced Round One", 1),
+        ("Advanced — Round Two", 4), ("Extra Questions - Advanced Round Two", 1)]
+    q3 = [i for i in rounds[0][1].items if i.kind == "question"][2]
+    assert "​" not in q3.tossup.html and q3.tossup.html.endswith("shouting a war cry?")
+    assert "".join(r.t for r in q3.tossup.answer) == "MINERVA"
+    assert not rounds[0][1].parse_notes

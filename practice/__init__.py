@@ -21,7 +21,7 @@ from .packet.lint import lint_packet
 from .packet.models import CATEGORIES, Packet
 from .packet.parser import parse_docx
 from .packet.prelude_html import html_to_runs
-from .importer import ReadError, read_rounds
+from .importer import ReadError, read_file
 
 bp = Blueprint("practice", __name__, url_prefix="/practice")
 MAX_UPLOAD = 40 * 1024 * 1024        # one upload, all files together
@@ -241,7 +241,7 @@ def api_upload():
             errors.append(f"{fname}: only Word (.docx) and PDF files can be read.")
             continue
         try:
-            rounds = read_rounds(f.read(), fname)
+            event, rounds = read_file(f.read(), fname)
         except ReadError as e:
             errors.append(f"{fname}: {e}")
             continue
@@ -254,7 +254,7 @@ def api_upload():
         stem = fname.rsplit(".", 1)[0]
         for title, packet in rounds:
             # a file that held a whole tournament is grouped under its name unless one was typed
-            found.append((title, packet, fname, tournament or (stem if len(rounds) > 1 else "")))
+            found.append((title, packet, fname, tournament or ((event or stem) if len(rounds) > 1 else "")))
     if len(found) == 1 and _clean(request.form.get("title")):
         t, p, fn, tg = found[0]
         p.title = _clean(request.form.get("title"))
