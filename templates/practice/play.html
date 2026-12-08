@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} – Practice{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=2) }}">{% endblock %}
+{% block page_class %}page-practice page-play{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <a class="pr-back" href="{{ url_for('practice.index') }}">← Practice rounds</a>
+      <h1 class="title-on-blue" id="session-name">{{ name }}</h1>
+      <p class="pr-sub" id="round-title"></p>
+    </div>
+    <div class="pr-head-actions">
+      <a class="btn btn-on-blue btn-small" href="{{ url_for('practice.edit_page', rid=round_id) }}">Edit round</a>
+      <a class="btn btn-small" href="{{ url_for('practice.standings_page', sid=session_id) }}">Standings</a>
+    </div>
+  </div>
+
+  <div class="pr-play" id="play" data-session-id="{{ session_id }}">
+    <section class="panel pr-reader-panel">
+      <div class="pr-qnav">
+        <button type="button" class="btn btn-small btn-quiet" id="prev-q" aria-label="Previous question">← Prev</button>
+        <select id="jump-q" class="input pr-select-small" aria-label="Go to question"></select>
+        <button type="button" class="btn btn-small btn-quiet" id="next-q" aria-label="Next question">Next →</button>
+        <span class="pr-spacer"></span>
+        <select id="q-category" class="input pr-select-small" aria-label="Category of this question"></select>
+      </div>
+      <div id="question"></div>
+      <p class="pr-small muted pr-keys">Click the word where someone buzzed, then mark them right or wrong. <kbd>←</kbd> <kbd>→</kbd> move between questions.</p>
+    </section>
+
+    <aside class="pr-side">
+      <section class="panel pr-scoreboard">
+        <h2>Scores</h2>
+        <ol id="scoreboard" class="pr-score-list"></ol>
+        <p id="no-players" class="muted hidden">Add the players below. Give people the same team name to play in teams, or leave it blank for solo play.</p>
+        <div id="team-scores"></div>
+      </section>
+      <section class="panel pr-roster">
+        <h2>Players</h2>
+        <form id="add-player" class="pr-add-player">
+          <input id="player-name" class="input" maxlength="40" placeholder="Name" aria-label="Player name" required>
+          <input id="player-team" class="input" maxlength="40" placeholder="Team (optional)" aria-label="Team" list="team-names">
+          <datalist id="team-names"></datalist>
+          <button type="submit" class="btn btn-small">Add</button>
+        </form>
+        <ul id="roster" class="pr-roster-list"></ul>
+      </section>
+    </aside>
+  </div>
+
+  <div id="buzz-pop" class="pr-pop hidden" role="dialog" aria-label="Who buzzed?"></div>
+  <div id="play-message" class="message pr-floating-message" role="alert"></div>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', filename='practice/common.js', v=1) }}"></script>
+  <script src="{{ url_for('static', filename='practice/play.js', v=1) }}"></script>
+{% endblock %}

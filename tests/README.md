@@ -5,6 +5,8 @@ Run these from the repo root. They use throwaway databases and never touch `quiz
 ```
 pip install flask flask-wtf flask-limiter flask-talisman flask-mail python-dotenv itsdangerous playwright
 python tests/test_app.py          # unit tests: game rules, scoring, answer checking, admin tools, emails
+pip install python-docx pydantic pytest
+python -m pytest tests/practice   # practice rounds: .docx reader, editing, buzzes, standings
 ```
 
 Browser tests (need Playwright and Chromium: `playwright install chromium`):

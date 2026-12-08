@@ -9,6 +9,7 @@
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v=4) }}" type="image/svg+xml">
   <meta name="theme-color" content="#480080">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  {% block head %}{% endblock %}
 </head>
 <body>
   {% set page = request.endpoint %}
@@ -24,6 +25,7 @@
         <a href="{{ url_for('leaderboard_page') }}" {% if page == 'leaderboard_page' %}aria-current="page"{% endif %}>Leaderboard</a>
         {% if nav_is_admin %}
           <a href="{{ url_for('admin_questions_page') }}" {% if page == 'admin_questions_page' %}aria-current="page"{% endif %}>Add questions</a>
+          <a href="{{ url_for('practice.index') }}" {% if page and page.startswith('practice.') %}aria-current="page"{% endif %}>Practice</a>
         {% endif %}
         {% if nav_username %}
           <form method="post" action="{{ url_for('logout') }}">

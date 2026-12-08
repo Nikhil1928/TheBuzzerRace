@@ -1196,6 +1196,13 @@ def handle_rate_limit(e):
     return jsonify({"status": "error", "message": "Too many attempts. Please wait a minute and try again."}), 429
 
 
+# ─────────────────────────────
+# 🎯 Practice rounds (admin only): practice/__init__.py
+# ─────────────────────────────
+from practice import init_practice  # noqa: E402
+init_practice(app, is_admin, get_db_connection)
+
+
 if __name__ == "__main__":
     print("✅ Flask app running. Listening on localhost...")
     app.run(debug=True)

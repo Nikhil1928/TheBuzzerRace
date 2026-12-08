@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}All-time standings – Practice{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=2) }}">{% endblock %}
+{% block page_class %}page-practice page-standings{% endblock %}
+{% from "practice/_sheet.html" import sheet %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <a class="pr-back" href="{{ url_for('practice.index') }}">← Practice rounds</a>
+      <h1 class="title-on-blue">All-time standings</h1>
+      <p class="pr-sub">
+        {% if filtered %}{{ chosen|length }} of {{ sessions|length }} practices{% else %}All {{ sessions|length }} practice{{ '' if sessions|length == 1 else 's' }}{% endif %}
+      </p>
+    </div>
+  </div>
+
+  {% if not sessions %}
+    <section class="panel"><p class="muted">No practices yet.</p></section>
+  {% else %}
+    <section class="panel pr-filter">
+      <details {% if filtered %}open{% endif %}>
+        <summary>Choose which practices count</summary>
+        <form method="get" action="{{ url_for('practice.all_time_page') }}">
+          <ul class="pr-pick-list">
+            {% for s in sessions|reverse %}
+              <li><label class="checkbox"><input type="checkbox" name="ids" value="{{ s.id }}" {% if s.id in chosen %}checked{% endif %}>
+                <span><strong>{{ s.name }}</strong> <span class="muted">· {{ s.round_title }} · {{ s.created_at[:10] }}</span></span></label></li>
+            {% endfor %}
+          </ul>
+          <div class="buttons">
+            <button type="submit" class="btn btn-small">Show these</button>
+            <a class="btn btn-small btn-quiet" href="{{ url_for('practice.all_time_page') }}">All practices</a>
+          </div>
+        </form>
+      </details>
+    </section>
+
+    <section class="panel">
+      <h2>Total</h2>
+      {% if not table.players %}
+        <p class="muted">No players in these practices.</p>
+      {% else %}
+        {{ sheet(table.players, table.categories, "Player", false, true) }}
+        <p class="pr-small muted pr-legend">
+          Everything from the chosen practices added up. A player is matched across practices by name, so keep spellings the same.
+          Avg buzz is the average word of their correct buzzes over all of them (lower is earlier).
+        </p>
+      {% endif %}
+    </section>
+
+    {% if table.players %}
+      <section class="panel">
+        <h2>Practice by practice</h2>
+        <p class="muted pr-small">Points in each practice, with correct buzzes ✓ and negs ✗. A dash means they weren’t at that practice.</p>
+        <div class="table-wrap">
+          <table class="pr-standings pr-by-round">
+            <thead>
+              <tr>
+                <th>Player</th>
+                {% for r in table.rounds %}
+                  <th class="num pr-first"><a href="{{ url_for('practice.standings_page', sid=r.id) }}">{{ r.name }}</a>
+                    <div class="pr-th-sub">{{ r.round_title }}</div></th>
+                {% endfor %}
+                <th class="num pr-first">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in table.players %}
+                <tr>
+                  <td class="pr-name">{{ p.name }}</td>
+                  {% for r in table.rounds %}{% set c = p.by_practice.get(r.id) %}
+                    <td class="num pr-first">
+                      {% if c %}<span class="pr-pts">{{ c.points }}</span><div class="pr-cell-sub">{{ c.correct }}✓ {{ c.negs }}✗{% if c.bonus %} {{ c.bonus }}b{% endif %}</div>
+                      {% else %}<span class="muted">–</span>{% endif %}
+                    </td>
+                  {% endfor %}
+                  <td class="num pr-first"><span class="pr-pts">{{ p.points }}</span><div class="pr-cell-sub">{{ p.correct }}✓ {{ p.negs }}✗{% if p.bonus %} {{ p.bonus }}b{% endif %}</div></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endif %}
+
+    {% if table.teams %}
+      <section class="panel">
+        <h2>Teams</h2>
+        {{ sheet(table.teams, table.categories, "Team", false) }}
+        <p class="pr-small muted pr-legend">A team gets what its players scored while they were on it.</p>
+      </section>
+    {% endif %}
+  {% endif %}
+{% endblock %}

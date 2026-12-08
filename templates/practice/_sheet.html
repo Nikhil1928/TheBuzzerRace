@@ -1,0 +1,34 @@
+{# The standings table: overall columns, then the same four for each category. #}
+{% macro bp(v) %}{% if v is none %}<span class="muted">–</span>{% else %}{{ v }}{% endif %}{% endmacro %}
+{% macro sheet(rows, cats, label, show_team, show_practices=false) %}
+  <div class="table-wrap">
+    <table class="pr-standings">
+      <thead>
+        <tr class="pr-group-row">
+          <th colspan="{{ 2 + (1 if show_team else 0) + (1 if show_practices else 0) }}"></th>
+          <th colspan="4" class="pr-group">Overall</th>
+          {% for c in cats %}<th colspan="4" class="pr-group">{{ c }}</th>{% endfor %}
+        </tr>
+        <tr>
+          <th>#</th><th>{{ label }}</th>{% if show_team %}<th>Team</th>{% endif %}{% if show_practices %}<th class="num" title="Practices played">Practices</th>{% endif %}
+          <th class="num pr-first" title="Correct buzzes">Correct</th><th class="num" title="Negs (wrong buzzes)">Negs</th><th class="num">Points</th><th class="num" title="Average buzz point on correct buzzes, in words">Avg buzz</th>
+          {% for c in cats %}
+            <th class="num pr-first" title="Correct buzzes">C</th><th class="num" title="Negs">N</th><th class="num" title="Points">Pts</th><th class="num" title="Average buzz point">BP</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <td class="muted">{{ loop.index }}</td>
+            <td class="pr-name">{{ r.name }}</td>{% if show_team %}<td class="muted">{{ r.team }}</td>{% endif %}{% if show_practices %}<td class="num">{{ r.practices }}</td>{% endif %}
+            <td class="num pr-first">{{ r.correct }}</td><td class="num">{{ r.negs }}</td><td class="num pr-pts">{{ r.points }}</td><td class="num">{{ bp(r.avg_buzz) }}</td>
+            {% for c in cats %}{% set x = r.by_category[c] %}
+              <td class="num pr-first">{{ x.correct }}</td><td class="num">{{ x.negs }}</td><td class="num">{{ x.points }}</td><td class="num">{{ bp(x.avg_buzz) }}</td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}

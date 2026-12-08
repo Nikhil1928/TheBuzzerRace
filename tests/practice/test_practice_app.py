@@ -1,0 +1,258 @@
+"""The practice pages: admin-only access, upload, editing, buzzes and the standings sheet."""
+import io
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+
+import pytest
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _round_docx():
+    d = Document()
+    d.add_paragraph("Novice Practice Round")
+    qs = [
+        ("1. Listen carefully to the following passage. Who was the first king of Rome?", "ROMULUS"),
+        ("2. What Latin verb means to love?", "AMŌ"),
+        ("3. Which goddess was born from the head of Jupiter?", "MINERVA"),
+    ]
+    for q, a in qs:
+        d.add_paragraph(q)
+        p = d.add_paragraph(a)
+        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        d.add_paragraph("B1: Who was his twin brother?")
+        p = d.add_paragraph("REMUS")
+        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    tmp = tempfile.mkdtemp()
+    db = os.path.join(tmp, "quiz.db")
+    os.environ["QUIZ_DB_PATH"] = db
+    os.environ["ADMIN_USER_IDS"] = "18"
+    con = sqlite3.connect(db)
+    con.executescript("""
+    CREATE TABLE users ("id" INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, password_hash TEXT, level TEXT, email TEXT,
+      email_verified INTEGER DEFAULT 0, reset_token TEXT, reset_token_expiry TEXT);
+    CREATE TABLE scores (user_id INTEGER, username TEXT, score INTEGER, difficulty TEXT, week TEXT);
+    CREATE TABLE questions (question TEXT, answer TEXT, difficulty TEXT, week INTEGER, series TEXT);
+    """)
+    con.commit()
+    sys.path.insert(0, ROOT)
+    sys.modules.pop("appbackend", None)
+    import appbackend as ab
+    ab.app.config.update(TESTING=True, WTF_CSRF_ENABLED=True, SESSION_COOKIE_SECURE=False)
+    ab.limiter.enabled = False
+    return ab, db
+
+
+def client(ab, user_id):
+    c = ab.app.test_client()
+    c.environ_base["wsgi.url_scheme"] = "https"
+    if user_id:
+        with c.session_transaction() as s:
+            s["user_id"] = user_id
+            s["username"] = "nikhil" if user_id == 18 else "someone"
+            s["level"] = "Advanced"
+    return c
+
+
+def token(c):
+    html = c.get("/practice", base_url="https://localhost").get_data(as_text=True)
+    return re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+
+def post(c, tok, url, body):
+    return c.post(url, json=body, headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+
+
+def test_only_admins_can_see_it(ctx):
+    ab, _ = ctx
+    anon = client(ab, None)
+    r = anon.get("/practice", base_url="https://localhost")
+    assert r.status_code == 302 and "/login" in r.headers["Location"]
+    assert anon.get("/practice/api/overview", base_url="https://localhost").status_code == 401
+    other = client(ab, 5)
+    assert other.get("/practice", base_url="https://localhost").status_code == 404
+    assert other.get("/practice/api/overview", base_url="https://localhost").status_code == 404
+    admin = client(ab, 18)
+    page = admin.get("/practice", base_url="https://localhost")
+    assert page.status_code == 200 and b"Practice rounds" in page.data
+
+
+def test_full_practice(ctx):
+    ab, db = ctx
+    c = client(ab, 18)
+    tok = token(c)
+
+    # upload needs the CSRF token
+    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "novice.docx"), "title": "Novice 1"},
+               content_type="multipart/form-data", base_url="https://localhost")
+    assert r.status_code == 400
+    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "novice.docx"), "title": "Novice 1"},
+               content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    assert r.status_code == 200, r.json
+    rid = r.json["id"]
+    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(b"not a doc"), "x.pdf")},
+               content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    assert r.status_code == 400 and "docx" in r.json["message"]
+
+    rd = c.get(f"/practice/api/rounds/{rid}", base_url="https://localhost").json
+    assert rd["title"] == "Novice 1" and len(rd["questions"]) == 3
+    q1, q2, q3 = rd["questions"]
+    assert q1["tossup"]["preamble"] > 0, "the 'listen carefully' setup isn't buzzable"
+    assert q1["tossup"]["answer"] == "ROMULUS"
+    assert c.get(f"/practice/rounds/{rid}/edit", base_url="https://localhost").status_code == 200
+
+    # edits: categories, toss-up text with formatting, answerline from HTML
+    for q, cat in ((q1, "History"), (q2, "Language")):
+        r = post(c, tok, f"/practice/api/rounds/{rid}/op", {"op": "set_category", "params": {"uid": q["uid"], "category": cat}})
+        assert r.status_code == 200
+    r = post(c, tok, f"/practice/api/rounds/{rid}/op", {"op": "edit_tossup_html", "params": {
+        "uid": q2["uid"], "html": "What Latin verb means <i>to love</i>?", "answer_html": "<b>AMŌ</b>, AMĀRE"}})
+    q2 = next(q for q in r.json["questions"] if q["uid"] == q2["uid"])
+    assert q2["tossup"]["answer"] == "<b>AMŌ</b>, AMĀRE" and "<i>to love</i>" in q2["tossup"]["html"]
+    assert [w["text"] for w in q2["tossup"]["words"]][-2:] == ["to", "love?"]
+    assert post(c, tok, f"/practice/api/rounds/{rid}/op", {"op": "nope", "params": {}}).status_code == 400
+    r = post(c, tok, f"/practice/api/rounds/{rid}/op", {"op": "set_category", "params": {"uid": q3["uid"], "category": "Cooking"}})
+    assert r.status_code == 400
+
+    # a practice with three solo players and one in a team
+    r = post(c, tok, "/practice/api/sessions", {"round_id": rid, "name": "Tuesday"})
+    sid = r.json["id"]
+    ids = {}
+    for name, team in (("Ana", "Red"), ("Ben", "Red"), ("Cy", "")):
+        st = post(c, tok, f"/practice/api/sessions/{sid}/players", {"action": "add", "name": name, "team": team}).json
+        ids[name] = next(p["id"] for p in st["players"] if p["name"] == name)
+    assert post(c, tok, f"/practice/api/sessions/{sid}/players", {"action": "add", "name": "ana"}).status_code == 400
+
+    ev = lambda **b: post(c, tok, f"/practice/api/sessions/{sid}/events", dict(action="add", **b))
+    pre = q1["tossup"]["preamble"]
+    # Q1 (History): Ana and Ben both neg, then Cy gets it on the 3rd buzzable word
+    assert ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ana"], word=pre).status_code == 200
+    ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ben"], word=pre + 1)
+    st = ev(kind="correct", item_uid=q1["uid"], player_id=ids["Cy"], word=pre + 2).json
+    e = [x for x in st["events"] if x["kind"] == "correct"][0]
+    assert e["position"] == 3
+    # Ana helped on Q1's bonus; tapping twice takes it back, a third time gives it again
+    ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"])
+    ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"])
+    st = ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"]).json
+    assert sum(1 for x in st["events"] if x["kind"] == "bonus") == 1
+    # Q2 (Language): Ben right at word 2, then corrected to Ana at word 4 (only one person can be right)
+    ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ben"], word=1)
+    st = ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ana"], word=3).json
+    rights = [x for x in st["events"] if x["kind"] == "correct" and x["item_uid"] == q2["uid"]]
+    assert len(rights) == 1 and rights[0]["player_id"] == ids["Ana"] and rights[0]["position"] == 4
+    # Q3 (no category): Ben right at word 1
+    ev(kind="correct", item_uid=q3["uid"], player_id=ids["Ben"], word=0)
+    # a buzz without a word, or for a player from nowhere, is refused
+    assert ev(kind="correct", item_uid=q3["uid"], player_id=ids["Ben"]).status_code == 400
+    assert ev(kind="neg", item_uid=q3["uid"], player_id=9999, word=0).status_code == 400
+
+    players = {p["name"]: p for p in st["players"]}
+    assert players["Cy"]["points"] == 10
+
+    # undo
+    neg_ben = next(x for x in st["events"] if x["kind"] == "neg" and x["player_id"] == ids["Ben"])
+    st = post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "remove", "id": neg_ben["id"]}).json
+    ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ben"], word=pre + 1)
+
+    page = c.get(f"/practice/sessions/{sid}/standings", base_url="https://localhost")
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    for heading in ("Overall", "Language", "History", "No category", "Teams"):
+        assert heading in html, heading
+
+    from practice import stats
+    from practice.packet.models import Packet
+    con = sqlite3.connect(db); con.row_factory = sqlite3.Row
+    packet = Packet.model_validate_json(con.execute("SELECT content FROM practice_rounds WHERE id = ?", (rid,)).fetchone()[0])
+    pl = [dict(r) for r in con.execute("SELECT id, name, team FROM practice_players WHERE session_id = ?", (sid,))]
+    evs = [dict(r) for r in con.execute("SELECT * FROM practice_events WHERE session_id = ?", (sid,))]
+    t = stats.standings(pl, evs, packet)
+    rows = {r["name"]: r for r in t["players"]}
+    assert t["categories"] == ["Language", "History", "No category"]
+    assert (rows["Ana"]["correct"], rows["Ana"]["negs"], rows["Ana"]["points"], rows["Ana"]["avg_buzz"]) == (1, 1, 15, 4.0)
+    assert (rows["Ben"]["correct"], rows["Ben"]["negs"], rows["Ben"]["points"], rows["Ben"]["avg_buzz"]) == (1, 1, 10, 1.0)
+    assert (rows["Cy"]["correct"], rows["Cy"]["negs"], rows["Cy"]["points"], rows["Cy"]["avg_buzz"]) == (1, 0, 10, 3.0)
+    assert rows["Ana"]["by_category"]["History"] == {"correct": 0, "negs": 1, "bonus": 1, "points": 5, "avg_buzz": None}
+    assert rows["Ana"]["by_category"]["Language"]["points"] == 10
+    assert [r["name"] for r in t["players"]] == ["Ana", "Cy", "Ben"], "ties go to fewer negs"
+    red = t["teams"][0]
+    assert red["name"] == "Red" and red["points"] == 25 and red["negs"] == 2 and red["correct"] == 2
+
+    # the next practice brings the roster over; deleting the round cleans everything up
+    sid2 = post(c, tok, "/practice/api/sessions", {"round_id": rid}).json["id"]
+    st2 = c.get(f"/practice/api/sessions/{sid2}", base_url="https://localhost").json
+    assert sorted(p["name"] for p in st2["players"]) == ["Ana", "Ben", "Cy"] and not st2["events"]
+    assert st2["round"]["title"] == "Novice 1"
+    assert c.get(f"/practice/sessions/{sid2}", base_url="https://localhost").status_code == 200
+    assert post(c, tok, f"/practice/api/rounds/{rid}/delete", {}).status_code == 200
+    for tname in ("practice_rounds", "practice_sessions", "practice_players", "practice_events"):
+        assert con.execute(f"SELECT COUNT(*) FROM {tname}").fetchone()[0] == 0, tname
+
+
+def test_all_time_standings():
+    """Two practices on the same round: totals add up, names match across practices, round-by-round cells."""
+    from practice import stats
+    from practice.packet.models import Item, Packet, TossUp
+    packet = Packet(items=[
+        Item(uid="a", kind="question", number=1, category="Mythology", tossup=TossUp(html="one two three four")),
+        Item(uid="b", kind="question", number=2, category="History", tossup=TossUp(html="five six seven")),
+    ])
+    p1 = [{"id": 1, "name": "Ana", "team": ""}, {"id": 2, "name": "Ben", "team": ""}]
+    e1 = [{"player_id": 1, "item_uid": "a", "kind": "correct", "position": 2},
+          {"player_id": 2, "item_uid": "a", "kind": "neg", "position": 1},
+          {"player_id": 2, "item_uid": "b", "kind": "correct", "position": 3}]
+    p2 = [{"id": 7, "name": "ana ", "team": "Red"}, {"id": 8, "name": "Cy", "team": "Red"}]
+    e2 = [{"player_id": 7, "item_uid": "a", "kind": "correct", "position": 4},
+          {"player_id": 7, "item_uid": "b", "kind": "bonus", "position": None},
+          {"player_id": 8, "item_uid": "b", "kind": "neg", "position": 2}]
+    t = stats.combined([
+        {"id": 10, "name": "Mon", "created_at": "2026-12-07", "round_title": "R", "players": p1, "events": e1, "packet": packet},
+        {"id": 11, "name": "Tue", "created_at": "2026-12-08", "round_title": "R", "players": p2, "events": e2, "packet": packet},
+    ])
+    rows = {r["name"]: r for r in t["players"]}
+    assert set(rows) == {"ana ", "Ben", "Cy"} or set(rows) == {"Ana", "Ben", "Cy"}
+    ana = next(r for r in t["players"] if r["name"].strip().lower() == "ana")
+    assert (ana["correct"], ana["negs"], ana["points"], ana["avg_buzz"], ana["practices"]) == (2, 0, 25, 3.0, 2)
+    assert ana["by_practice"] == {10: {"points": 10, "correct": 1, "negs": 0, "bonus": 0}, 11: {"points": 15, "correct": 1, "negs": 0, "bonus": 1}}
+    assert rows["Ben"]["practices"] == 1 and 11 not in rows["Ben"]["by_practice"]
+    assert ana["by_category"]["Mythology"]["correct"] == 2 and ana["by_category"]["History"]["points"] == 5
+    assert [r["name"].strip() for r in t["players"]] == ["ana", "Ben", "Cy"]
+    red = t["teams"][0]
+    assert red["name"] == "Red" and red["points"] == 15 and red["negs"] == 1, "team only gets what was scored on it"
+    assert [r["id"] for r in t["rounds"]] == [10, 11]
+
+
+def test_all_time_page(ctx):
+    ab, _ = ctx
+    c = client(ab, 18)
+    tok = token(c)
+    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "r.docx")},
+               content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    rid = r.json["id"]
+    q = c.get(f"/practice/api/rounds/{rid}", base_url="https://localhost").json["questions"][1]
+    sids = []
+    for name in ("Week 1", "Week 2"):
+        sid = post(c, tok, "/practice/api/sessions", {"round_id": rid, "name": name, "copy_players": False}).json["id"]
+        st = post(c, tok, f"/practice/api/sessions/{sid}/players", {"action": "add", "name": "Livia"}).json
+        post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "add", "kind": "correct", "item_uid": q["uid"],
+                                                               "player_id": st["players"][0]["id"], "word": 2})
+        sids.append(sid)
+    html = c.get("/practice/standings", base_url="https://localhost").get_data(as_text=True)
+    assert "Week 1" in html and "Week 2" in html and "Practice by practice" in html
+    assert re.search(r'pr-name">Livia</td>\s*<td class="num">2</td>', html), "played two practices"
+    html = c.get(f"/practice/standings?ids={sids[0]}", base_url="https://localhost").get_data(as_text=True)
+    assert "1 of" in html and re.search(r'pr-name">Livia</td>\s*<td class="num">1</td>', html)
+    assert client(ab, 5).get("/practice/standings", base_url="https://localhost").status_code == 404

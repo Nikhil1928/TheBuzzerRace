@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Practice – The Buzzer Race{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=2) }}">{% endblock %}
+{% block page_class %}page-practice{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1 class="title-on-blue">Practice rounds</h1>
+    <div class="pr-head-actions"><a class="btn btn-small" href="{{ url_for('practice.all_time_page') }}">All-time standings</a></div>
+  </div>
+
+  <section class="panel">
+    <h2>Upload a round</h2>
+    <p class="muted">A Word (.docx) Certamen round. You can fix anything the reader got wrong before you play it.</p>
+    <form id="upload-form" class="pr-upload">
+      <div class="field">
+        <label for="upload-file">Round file</label>
+        <input id="upload-file" name="file" type="file" accept=".docx" class="input" required>
+      </div>
+      <div class="field">
+        <label for="upload-title">Name <span class="muted">(optional)</span></label>
+        <input id="upload-title" name="title" type="text" class="input" maxlength="80" placeholder="Uses the file name if left blank">
+      </div>
+      <div><button type="submit" class="btn" id="upload-btn">Upload and check</button></div>
+    </form>
+    <div id="upload-message" class="message" role="status"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Rounds</h2>
+    <p id="rounds-empty" class="muted hidden">No rounds yet. Upload one above.</p>
+    <div class="table-wrap">
+      <table id="rounds-table" class="hidden">
+        <thead><tr><th>Round</th><th>Questions</th><th>To check</th><th>Updated</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Practices</h2>
+    <p id="sessions-empty" class="muted hidden">No practices yet. Pick a round above and press Start practice.</p>
+    <div class="table-wrap">
+      <table id="sessions-table" class="hidden">
+        <thead><tr><th>Practice</th><th>Round</th><th>Players</th><th>Started</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="list-message" class="message" role="status"></div>
+  </section>
+
+  <dialog id="start-dialog" class="pr-dialog">
+    <form id="start-form" method="dialog">
+      <h2>Start a practice</h2>
+      <p class="muted" id="start-round-name"></p>
+      <div class="field">
+        <label for="start-name">Name this practice</label>
+        <input id="start-name" class="input" maxlength="80">
+      </div>
+      <label class="checkbox"><input type="checkbox" id="start-copy" checked> Bring over the players from the last practice</label>
+      <div class="buttons">
+        <button type="submit" class="btn" value="start">Start</button>
+        <button type="button" class="btn btn-quiet" id="start-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', filename='practice/common.js', v=1) }}"></script>
+  <script src="{{ url_for('static', filename='practice/index.js', v=1) }}"></script>
+{% endblock %}
