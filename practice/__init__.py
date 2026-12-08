@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS practice_events (
   kind TEXT NOT NULL CHECK (kind IN ('correct', 'neg', 'bonus')),
   word INTEGER,
   position INTEGER,
+  part TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS practice_events_session ON practice_events (session_id);
@@ -67,6 +68,7 @@ CREATE INDEX IF NOT EXISTS practice_players_session ON practice_players (session
 
 
 def init_practice(app, is_admin, get_db):
+    app.add_template_filter(stats.points_text, "pts")
     _hooks["is_admin"] = is_admin
     _hooks["db"] = get_db
     db = get_db()
@@ -75,6 +77,9 @@ def init_practice(app, is_admin, get_db):
         cols = {r[1] for r in db.execute("PRAGMA table_info(practice_rounds)").fetchall()}
         if "tournament" not in cols:              # added with bulk upload
             db.execute("ALTER TABLE practice_rounds ADD COLUMN tournament TEXT NOT NULL DEFAULT ''")
+        ecols = {r[1] for r in db.execute("PRAGMA table_info(practice_events)").fetchall()}
+        if "part" not in ecols:                   # which bonus (B1 / B2) a bonus help is for
+            db.execute("ALTER TABLE practice_events ADD COLUMN part TEXT")
         db.commit()
     finally:
         db.close()
@@ -365,7 +370,7 @@ def _players(db, sid):
 
 def _events(db, sid):
     return [dict(r) for r in db.execute(
-        "SELECT id, item_uid, player_id, kind, word, position FROM practice_events WHERE session_id = ? ORDER BY id",
+        "SELECT id, item_uid, player_id, kind, word, position, part FROM practice_events WHERE session_id = ? ORDER BY id",
         (sid,)).fetchall()]
 
 
@@ -543,7 +548,8 @@ def api_event(sid):
     """Record a buzz or bonus help, or take one back.
 
     {"action": "add", "kind": "correct"|"neg", "item_uid", "player_id", "word"}
-    {"action": "add", "kind": "bonus", "item_uid", "player_id"}     (toggles the +5)
+    {"action": "add", "kind": "bonus", "item_uid", "player_id", "part": bonus uid}
+        (toggles that player's help on that bonus; its 5 points are shared by everyone who helped)
     {"action": "remove", "id"}"""
     body = _body()
     db = _db()
@@ -570,8 +576,14 @@ def api_event(sid):
             return _err("Choose a player.")
         same = "SELECT id FROM practice_events WHERE session_id = ? AND item_uid = ? AND player_id = ? AND kind = ?"
         word = position = None
+        part = None
         if kind == "bonus":
-            old = db.execute(same, (sid, item.uid, pid, "bonus")).fetchone()
+            part = str(body.get("part") or "")
+            if not any(b.uid == part for b in item.bonuses):
+                return _err("Choose which bonus they helped on.")
+            first = item.bonuses[0].uid
+            old = db.execute(same + " AND (part = ? OR (part IS NULL AND ? = ?))",
+                             (sid, item.uid, pid, "bonus", part, part, first)).fetchone()
             if old:                                           # tapping again takes the +5 back
                 db.execute("DELETE FROM practice_events WHERE id = ?", (old["id"],))
                 db.commit()
@@ -593,8 +605,8 @@ def api_event(sid):
             else:
                 db.execute("DELETE FROM practice_events WHERE session_id = ? AND item_uid = ? AND player_id = ? AND kind IN ('neg', 'correct')",
                            (sid, item.uid, pid))
-        db.execute("INSERT INTO practice_events (session_id, item_uid, player_id, kind, word, position, created_at) VALUES (?,?,?,?,?,?,?)",
-                   (sid, item.uid, pid, kind, word, position, _now()))
+        db.execute("INSERT INTO practice_events (session_id, item_uid, player_id, kind, word, position, part, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                   (sid, item.uid, pid, kind, word, position, part, _now()))
         db.commit()
         return jsonify(_session_state(db, sid))
     finally:

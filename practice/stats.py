@@ -3,7 +3,8 @@
 Rules:
   * a correct buzz is worth 10; only one player can get a toss-up right
   * a neg is worth 0 but is counted; any number of players can neg the same toss-up
-  * a bonus contribution is worth 5, at most once per player per question
+  * each bonus part (B1, B2) is worth 5 (a combined "B1&2" is worth 10), shared equally by everyone
+    marked as having helped on it: one helper gets all 5, two get 2.5 each, three get 1.67 each
   * buzz points count buzzable words only (after the setup, skipping muted words),
     starting at 1, and the average is taken over correct buzzes
 
@@ -38,14 +39,19 @@ def _blank():
 
 
 def _finish(s):
+    s["points"] = round(s["points"], 2)
     bp = s.pop("_bp")
     s["avg_buzz"] = round(sum(bp) / len(bp), 1) if bp else None
     return s
 
 
-def _tally(row, kind, cat, position):
+def bonus_worth(label: str) -> int:
+    return 2 * BONUS_POINTS if label == "B1&2" else BONUS_POINTS
+
+
+def _tally(row, kind, cat, position, points):
     for target in (row, row["by_category"].setdefault(cat, _blank())):
-        target["points"] += POINTS[kind]
+        target["points"] += points
         if kind == "correct":
             target["correct"] += 1
             if position:
@@ -68,15 +74,46 @@ def _categories(used):
 
 
 def _records(players, events, packet):
-    """Each event as (player, kind, category, position), skipping questions deleted from the round
-    and players removed from the practice."""
-    cat_of = {it.uid: (it.category or UNCATEGORIZED) for it in packet.items if it.kind == "question"}
+    """Each event as (player, kind, category, position, points), skipping questions deleted from the
+    round and players removed from the practice. A bonus part's points are split among its helpers.
+    Bonus help saved without a part (before B1 / B2 were separate) counts for the question's first bonus."""
+    cat_of, worth, first = {}, {}, {}
+    for it in packet.items:
+        if it.kind != "question":
+            continue
+        cat_of[it.uid] = it.category or UNCATEGORIZED
+        for b in it.bonuses:
+            worth[(it.uid, b.uid)] = bonus_worth(b.label)
+        first[it.uid] = it.bonuses[0].uid if it.bonuses else None
     by_id = {p["id"]: p for p in players}
+
+    def part_of(e):
+        return e.get("part") or first.get(e["item_uid"])
+
+    helpers = {}
+    for e in events:
+        if e["kind"] == "bonus" and e["player_id"] in by_id:
+            key = (e["item_uid"], part_of(e))
+            helpers[key] = helpers.get(key, 0) + 1
     for e in events:
         p = by_id.get(e["player_id"])
         cat = cat_of.get(e["item_uid"])
-        if p is not None and cat is not None:
-            yield p, e["kind"], cat, e.get("position")
+        if p is None or cat is None:
+            continue
+        if e["kind"] == "bonus":
+            key = (e["item_uid"], part_of(e))
+            if key not in worth:                     # that bonus was deleted from the round
+                continue
+            pts = worth[key] / helpers[key]
+        else:
+            pts = POINTS[e["kind"]]
+        yield p, e["kind"], cat, e.get("position"), pts
+
+
+def points_text(x) -> str:
+    """10 -> "10", 2.5 -> "2.5", 1.6666 -> "1.67"."""
+    x = round(float(x or 0), 2)
+    return str(int(x)) if x == int(x) else f"{x:.2f}".rstrip("0").rstrip(".")
 
 
 def _table(roster, records):
@@ -88,13 +125,14 @@ def _table(roster, records):
         rows.setdefault(key, dict(_blank(), key=key, name=name, team=team or "", by_category={}))
         if team:
             teams.setdefault(team, dict(_blank(), key=team, name=team, team=team, by_category={}))
-    for key, team, kind, cat, pos in records:
-        _tally(rows[key], kind, cat, pos)
+    for key, team, kind, cat, pos, pts in records:
+        _tally(rows[key], kind, cat, pos, pts)
         if team:
-            _tally(teams[team], kind, cat, pos)
+            _tally(teams[team], kind, cat, pos, pts)
 
     def done(row):
         _finish(row)
+        row["points"] = round(row["points"], 2)
         row["by_category"] = {c: _finish(row["by_category"].get(c, _blank())) for c in cats}
         return row
 
@@ -108,7 +146,7 @@ def standings(players: list[dict], events: list[dict], packet) -> dict:
     {id, name, team, correct, negs, bonus, points, avg_buzz, by_category: {cat: same fields}},
     sorted by points, then correct buzzes, then fewest negs."""
     roster = [(p["id"], p["name"], p.get("team") or "") for p in players]
-    records = [(p["id"], p.get("team") or "", kind, cat, pos) for p, kind, cat, pos in _records(players, events, packet)]
+    records = [(p["id"], p.get("team") or "", kind, cat, pos, pts) for p, kind, cat, pos, pts in _records(players, events, packet)]
     cats, rows, teams = _table(roster, records)
     for r in rows:
         r["id"] = r["key"]
@@ -136,11 +174,11 @@ def combined(parts: list[dict]) -> dict:
             roster[k] = (k, p["name"], p.get("team") or "")
             played.setdefault(k, set()).add(part["id"])
             by_practice.setdefault(k, {})[part["id"]] = {"points": 0, "correct": 0, "negs": 0, "bonus": 0}
-        for p, kind, cat, pos in _records(part["players"], part["events"], part["packet"]):
+        for p, kind, cat, pos, pts in _records(part["players"], part["events"], part["packet"]):
             k = player_key(p["name"])
-            records.append((k, p.get("team") or "", kind, cat, pos))
+            records.append((k, p.get("team") or "", kind, cat, pos, pts))
             cell = by_practice[k][part["id"]]
-            cell["points"] += POINTS[kind]
+            cell["points"] = round(cell["points"] + pts, 2)
             cell[{"correct": "correct", "neg": "negs", "bonus": "bonus"}[kind]] += 1
     # a team is credited with what its members scored while on it, so a player who changed team
     # still adds to both; the roster lists teams from every practice

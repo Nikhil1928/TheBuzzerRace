@@ -147,9 +147,11 @@ def test_full_practice(ctx):
     e = [x for x in st["events"] if x["kind"] == "correct"][0]
     assert e["position"] == 3
     # Ana helped on Q1's bonus; tapping twice takes it back, a third time gives it again
-    ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"])
-    ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"])
-    st = ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"]).json
+    b1 = q1["bonuses"][0]["uid"]
+    assert ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"]).status_code == 400, "which bonus is required"
+    ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"], part=b1)
+    ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"], part=b1)
+    st = ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"], part=b1).json
     assert sum(1 for x in st["events"] if x["kind"] == "bonus") == 1
     # Q2 (Language): Ben right at word 2, then corrected to Ana at word 4 (only one person can be right)
     ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ben"], word=1)
@@ -208,10 +210,11 @@ def test_full_practice(ctx):
 def test_all_time_standings():
     """Two practices on the same round: totals add up, names match across practices, round-by-round cells."""
     from practice import stats
-    from practice.packet.models import Item, Packet, TossUp
+    from practice.packet.models import Bonus, Item, Packet, TossUp
     packet = Packet(items=[
         Item(uid="a", kind="question", number=1, category="Mythology", tossup=TossUp(html="one two three four")),
-        Item(uid="b", kind="question", number=2, category="History", tossup=TossUp(html="five six seven")),
+        Item(uid="b", kind="question", number=2, category="History", tossup=TossUp(html="five six seven"),
+             bonuses=[Bonus(uid="b-1", label="B1"), Bonus(uid="b-2", label="B2")]),
     ])
     p1 = [{"id": 1, "name": "Ana", "team": ""}, {"id": 2, "name": "Ben", "team": ""}]
     e1 = [{"player_id": 1, "item_uid": "a", "kind": "correct", "position": 2},
@@ -329,3 +332,55 @@ def test_tournament_pdf_titles_event_and_invisible_characters():
     assert "​" not in q3.tossup.html and q3.tossup.html.endswith("shouting a war cry?")
     assert "".join(r.t for r in q3.tossup.answer) == "MINERVA"
     assert not rounds[0][1].parse_notes
+
+
+
+def test_bonus_points_are_shared_per_part():
+    """Each of B1 and B2 is worth 5, split among everyone marked as helping on it."""
+    from practice import stats
+    from practice.packet.models import Bonus, Item, Packet, TossUp
+    packet = Packet(items=[
+        Item(uid="q", kind="question", number=1, category="Mythology", tossup=TossUp(html="a b c"),
+             bonuses=[Bonus(uid="q1", label="B1"), Bonus(uid="q2", label="B2")]),
+        Item(uid="r", kind="question", number=2, category="History", tossup=TossUp(html="d e f"),
+             bonuses=[Bonus(uid="r12", label="B1&2")]),
+    ])
+    players = [{"id": i, "name": n, "team": "T" if i < 3 else ""} for i, n in enumerate(["Ana", "Ben", "Cy", "Dee"], 1)]
+    events = [
+        {"player_id": 1, "item_uid": "q", "kind": "bonus", "part": "q1"},     # B1: Ana alone -> 5
+        {"player_id": 1, "item_uid": "q", "kind": "bonus", "part": "q2"},     # B2: Ana, Ben, Cy -> 1.67 each
+        {"player_id": 2, "item_uid": "q", "kind": "bonus", "part": "q2"},
+        {"player_id": 3, "item_uid": "q", "kind": "bonus", "part": "q2"},
+        {"player_id": 2, "item_uid": "r", "kind": "bonus", "part": "r12"},    # combined bonus: worth 10, two helpers
+        {"player_id": 4, "item_uid": "r", "kind": "bonus", "part": "r12"},
+        {"player_id": 4, "item_uid": "q", "kind": "bonus", "part": None},     # saved before parts existed -> B1
+        {"player_id": 4, "item_uid": "q", "kind": "bonus", "part": "gone"},   # a bonus since deleted -> ignored
+    ]
+    t = stats.standings(players, events, packet)
+    pts = {r["name"]: r["points"] for r in t["players"]}
+    # B1 now has Ana and Dee (2.5 each); B2 has three helpers (5/3 each)
+    assert pts == {"Ana": round(2.5 + 5 / 3, 2), "Ben": round(5 / 3 + 5, 2), "Cy": round(5 / 3, 2), "Dee": 7.5}, pts
+    assert next(r for r in t["players"] if r["name"] == "Ana")["bonus"] == 2
+    assert t["teams"][0]["points"] == round(2.5 + 5 / 3 * 2 + 5, 2), "team T is Ana and Ben"
+    assert stats.points_text(5 / 3) == "1.67" and stats.points_text(2.5) == "2.5" and stats.points_text(10.0) == "10"
+
+
+def test_bonus_split_through_the_api(ctx):
+    ab, _ = ctx
+    c = client(ab, 18)
+    tok = token(c)
+    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "r.docx")}, content_type="multipart/form-data",
+               headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    q = c.get(f"/practice/api/rounds/{r.json['id']}", base_url="https://localhost").json["questions"][0]
+    sid = post(c, tok, "/practice/api/sessions", {"round_id": r.json["id"], "copy_players": False}).json["id"]
+    for n in ("Ana", "Ben"):
+        st = post(c, tok, f"/practice/api/sessions/{sid}/players", {"action": "add", "name": n}).json
+    ids = [p["id"] for p in st["players"]]
+    b1 = q["bonuses"][0]["uid"]
+    for pid in ids:
+        st = post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "add", "kind": "bonus", "item_uid": q["uid"], "player_id": pid, "part": b1}).json
+    assert sorted(p["points"] for p in st["players"]) == [2.5, 2.5]
+    assert post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "add", "kind": "bonus", "item_uid": q["uid"],
+                                                                "player_id": ids[0], "part": "nope"}).status_code == 400
+    html = c.get(f"/practice/sessions/{sid}/standings", base_url="https://localhost").get_data(as_text=True)
+    assert ">2.5</td>" in html

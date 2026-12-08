@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Standings: {{ s.name }} – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=3) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=4) }}">{% endblock %}
 {% block page_class %}page-practice page-standings{% endblock %}
 {% from "practice/_sheet.html" import sheet %}
 {% block content %}
@@ -23,7 +23,7 @@
       {% set show_team = table.teams|length > 0 %}
       {{ sheet(table.players, table.categories, "Player", show_team) }}
       <p class="pr-small muted pr-legend">
-        Points: 10 for a correct buzz, 5 for helping on a bonus; negs are counted but cost nothing.
+        Points: 10 for a correct buzz; each bonus is worth 5, shared by everyone who helped on it; negs are counted but cost nothing.
         Avg buzz is the average word a player buzzed on when they got it right (word 1 is the first word you can buzz on), so lower is earlier.
         {% if not table.categories %}Category columns appear once questions with a category have been played.{% endif %}
         {% if 'No category' in table.categories %}Questions without a category are counted under “No category”; set them on the round’s edit page.{% endif %}

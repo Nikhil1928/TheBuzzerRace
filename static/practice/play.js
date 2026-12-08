@@ -12,6 +12,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let popWord = null;
 
   const q = () => round.questions[cur];
+  // 10 -> "10", 2.5 -> "2.5", 1.666 -> "1.67"
+  const pts = x => String(Math.round((x || 0) * 100) / 100);
   const player = id => st.players.find(p => p.id === id);
   const eventsHere = () => st.events.filter(e => e.item_uid === q().uid);
 
@@ -76,16 +78,24 @@ document.addEventListener('DOMContentLoaded', () => {
         el('button', { type: 'button', class: 'link', onclick: () => event({ action: 'remove', id: e.id }) }, 'Undo'));
     })) : null;
 
+    const helpersOf = uid => here.filter(e => e.kind === 'bonus' && (e.part || item.bonuses[0]?.uid) === uid).map(e => e.player_id);
     const bonuses = item.bonuses.length ? el('div', { class: 'pr-bonus-read' },
-      item.bonuses.map(b => el('div', { class: 'pr-bonus-block' },
-        el('p', { class: 'pr-reader pr-reader-bonus' }, el('span', { class: 'pr-qnum' }, b.label === 'B1&2' ? 'B1 & B2:' : `${b.label}:`), ' ', el('span', { html: b.html })),
-        el('p', { class: 'pr-answerline', html: b.answer || '' }))),
-      st.players.length ? el('div', { class: 'pr-helped' },
-        el('span', { class: 'pr-small' }, el('strong', {}, 'Helped on the bonus (+5): ')),
-        st.players.map(p => el('button', {
-          type: 'button', class: 'pr-chip' + (helped.has(p.id) ? ' is-on' : ''), 'aria-pressed': helped.has(p.id) ? 'true' : 'false',
-          onclick: () => event({ action: 'add', kind: 'bonus', item_uid: item.uid, player_id: p.id })
-        }, p.name))) : null) : null;
+      item.bonuses.map(b => {
+        const worth = b.label === 'B1&2' ? 10 : 5;
+        const who = new Set(helpersOf(b.uid));
+        const share = who.size ? worth / who.size : worth;
+        return el('div', { class: 'pr-bonus-block' },
+          el('p', { class: 'pr-reader pr-reader-bonus' }, el('span', { class: 'pr-qnum' }, b.label === 'B1&2' ? 'B1 & B2:' : `${b.label}:`), ' ', el('span', { html: b.html })),
+          el('p', { class: 'pr-answerline', html: b.answer || '' }),
+          st.players.length ? el('div', { class: 'pr-helped' },
+            el('span', { class: 'pr-small' }, el('strong', {}, `Helped on ${b.label === 'B1&2' ? 'B1 & B2' : b.label}`),
+              ` (${worth}${who.size > 1 ? `, ${pts(share)} each` : ''}): `),
+            st.players.map(p => el('button', {
+              type: 'button', class: 'pr-chip' + (who.has(p.id) ? ' is-on' : ''), 'aria-pressed': who.has(p.id) ? 'true' : 'false',
+              dataset: who.has(p.id) ? { share: '+' + pts(share) } : {},
+              onclick: () => event({ action: 'add', kind: 'bonus', item_uid: item.uid, player_id: p.id, part: b.uid })
+            }, p.name))) : null);
+      })) : null;
 
     fill($('question'), 
       item.note_before ? el('p', { class: 'pr-note' }, item.note_before) : null,
@@ -120,10 +130,10 @@ document.addEventListener('DOMContentLoaded', () => {
     fill($('scoreboard'), ...ps.map(p => el('li', {},
       el('span', { class: 'pr-score-name' }, p.name, p.team ? el('span', { class: 'pr-team' }, p.team) : null),
       el('span', { class: 'pr-score-detail' }, `${p.correct || 0}✓ ${p.negs || 0}✗${p.bonus ? ` ${p.bonus}b` : ''}`),
-      el('span', { class: 'pr-score-pts' }, p.points || 0))));
+      el('span', { class: 'pr-score-pts' }, pts(p.points)))));
     $('no-players').classList.toggle('hidden', st.players.length > 0);
     fill($('team-scores'), st.teams.length ? el('div', { class: 'pr-teams' }, el('h3', {}, 'Teams'),
-      el('ol', { class: 'pr-score-list' }, st.teams.map(t => el('li', {}, el('span', { class: 'pr-score-name' }, t.name), el('span'), el('span', { class: 'pr-score-pts' }, t.points))))) : '');
+      el('ol', { class: 'pr-score-list' }, st.teams.map(t => el('li', {}, el('span', { class: 'pr-score-name' }, t.name), el('span'), el('span', { class: 'pr-score-pts' }, pts(t.points)))))) : '');
 
     fill($('team-names'), ...[...new Set(st.players.map(p => p.team).filter(Boolean))].map(t => el('option', { value: t })));
     fill($('roster'), ...st.players.map(p => el('li', {},

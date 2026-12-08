@@ -77,11 +77,13 @@ kbd { font-family: inherit; font-size: 0.8em; border: 1px solid var(--line); bor
 .pr-buzz-log li.is-correct { background: var(--good-tint); }
 .pr-buzz-log li.is-neg { background: var(--bad-tint); }
 .pr-bonus-read { border-top: 1px dashed var(--line); padding-top: 12px; }
+.pr-bonus-block + .pr-bonus-block { margin-top: 14px; }
+.pr-bonus-block .pr-answerline { margin-bottom: 6px; }
 .pr-helped { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px; }
 .pr-chip { font: inherit; font-size: 0.9rem; border: 2px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
 .pr-chip:hover { border-color: var(--purple); }
 .pr-chip.is-on { background: var(--purple); border-color: var(--purple); color: #fff; }
-.pr-chip.is-on::before { content: "+5 "; font-weight: 700; }
+.pr-chip.is-on::before { content: attr(data-share) " "; font-weight: 700; }
 
 /* ── Moderator screen ───────────────────── */
 .pr-play { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }

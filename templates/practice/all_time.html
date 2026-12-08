@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}All-time standings – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=3) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=4) }}">{% endblock %}
 {% block page_class %}page-practice page-standings{% endblock %}
 {% from "practice/_sheet.html" import sheet %}
 {% block content %}
@@ -70,11 +70,11 @@
                   <td class="pr-name">{{ p.name }}</td>
                   {% for r in table.rounds %}{% set c = p.by_practice.get(r.id) %}
                     <td class="num pr-first">
-                      {% if c %}<span class="pr-pts">{{ c.points }}</span><div class="pr-cell-sub">{{ c.correct }}✓ {{ c.negs }}✗{% if c.bonus %} {{ c.bonus }}b{% endif %}</div>
+                      {% if c %}<span class="pr-pts">{{ c.points|pts }}</span><div class="pr-cell-sub">{{ c.correct }}✓ {{ c.negs }}✗{% if c.bonus %} {{ c.bonus }}b{% endif %}</div>
                       {% else %}<span class="muted">–</span>{% endif %}
                     </td>
                   {% endfor %}
-                  <td class="num pr-first"><span class="pr-pts">{{ p.points }}</span><div class="pr-cell-sub">{{ p.correct }}✓ {{ p.negs }}✗{% if p.bonus %} {{ p.bonus }}b{% endif %}</div></td>
+                  <td class="num pr-first"><span class="pr-pts">{{ p.points|pts }}</span><div class="pr-cell-sub">{{ p.correct }}✓ {{ p.negs }}✗{% if p.bonus %} {{ p.bonus }}b{% endif %}</div></td>
                 </tr>
               {% endfor %}
             </tbody>

@@ -22,9 +22,9 @@
           <tr>
             <td class="muted">{{ loop.index }}</td>
             <td class="pr-name">{{ r.name }}</td>{% if show_team %}<td class="muted">{{ r.team }}</td>{% endif %}{% if show_practices %}<td class="num">{{ r.practices }}</td>{% endif %}
-            <td class="num pr-first">{{ r.correct }}</td><td class="num">{{ r.negs }}</td><td class="num pr-pts">{{ r.points }}</td><td class="num">{{ bp(r.avg_buzz) }}</td>
+            <td class="num pr-first">{{ r.correct }}</td><td class="num">{{ r.negs }}</td><td class="num pr-pts">{{ r.points|pts }}</td><td class="num">{{ bp(r.avg_buzz) }}</td>
             {% for c in cats %}{% set x = r.by_category[c] %}
-              <td class="num pr-first">{{ x.correct }}</td><td class="num">{{ x.negs }}</td><td class="num">{{ x.points }}</td><td class="num">{{ bp(x.avg_buzz) }}</td>
+              <td class="num pr-first">{{ x.correct }}</td><td class="num">{{ x.negs }}</td><td class="num">{{ x.points|pts }}</td><td class="num">{{ bp(x.avg_buzz) }}</td>
             {% endfor %}
           </tr>
         {% endfor %}
