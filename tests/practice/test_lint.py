@@ -97,3 +97,13 @@ def test_answer_case_warn():
     )])
     codes = {f.code for f in lint_packet(packet)}
     assert "answer-case" in codes
+
+
+def test_multi_word_title_italic_across_the_plain_space():
+    """Formatting is stored per word, so the space inside an italic title is plain; that's not a problem."""
+    from practice.packet.models import Item, Packet, TossUp
+    html = "Which poet wrote <b><i>Remedia</i></b> <b><i>Amoris</i></b>, <b><i>Ars</i></b> <b><i>Amatoria</i></b>, and <b><i>Amores</i></b>?"
+    pk = Packet(items=[Item(uid="q", kind="question", number=1, tossup=TossUp(html=html))])
+    assert not [f for f in lint_packet(pk) if f.code == "title-italic"]
+    pk = Packet(items=[Item(uid="q", kind="question", number=1, tossup=TossUp(html="Which poet wrote <i>Ars</i> Amatoria?"))])
+    assert [f for f in lint_packet(pk) if f.code == "title-italic"], "half-italic title is still flagged"

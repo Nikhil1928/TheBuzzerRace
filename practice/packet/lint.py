@@ -86,7 +86,9 @@ def _span_flags(runs: list[Run], start: int, end: int) -> tuple[bool, bool]:
     for r in runs:
         n = len(r.t)
         lo, hi = max(start, pos), min(end, pos + n)
-        if lo < hi:
+        # spaces between words don't count: formatting is kept per word, so the space inside
+        # "Ars Amatoria" is plain even when both words are italic
+        if lo < hi and r.t[lo - pos:hi - pos].strip():
             seen = True
             bold &= r.b
             ital &= r.i
