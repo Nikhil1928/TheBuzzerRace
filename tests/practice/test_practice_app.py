@@ -454,3 +454,18 @@ def test_old_rounds_are_placed_in_a_division():
     rows = sqlite3.connect(path).execute(
         "SELECT r.title, d.name FROM practice_rounds r JOIN practice_divisions d ON d.id = r.division_id ORDER BY r.id").fetchall()
     assert rows == [("Advanced — Round One", "Advanced"), ("Week 3 practice", "Novice")]
+
+
+def test_pdf_page_footers_are_dropped():
+    """A footer repeated under every page ("Novice — Preliminary Round One") is not part of any answer,
+    and credits on the first page don't end up in the round's name."""
+    from practice.importer import read_file
+    pdf = open(os.path.join(os.path.dirname(__file__), "fixtures", "footer_round.pdf"), "rb").read()
+    event, rounds = read_file(pdf, "footer_round.pdf")
+    assert [t for t, _ in rounds] == ["Novice — Preliminary Round One"]
+    qs = [i for i in rounds[0][1].items if i.kind == "question"]
+    assert len(qs) == 20
+    for q in qs:
+        answers = ["".join(r.t for r in q.tossup.answer)] + ["".join(r.t for r in b.answer) for b in q.bonuses]
+        assert answers == [f"ANSWER {q.number}", "REX"], answers
+        assert "Novice" not in q.tossup.html

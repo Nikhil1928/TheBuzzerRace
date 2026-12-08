@@ -124,21 +124,25 @@ def _pdf_paragraphs(data: bytes) -> list[_Para]:
     if not any(lines for _, _, lines in pages):
         raise ReadError("That PDF has no text in it (it may be a scan). Upload the Word file instead, or a PDF saved from Word or Google Docs.")
 
-    # running headers / footers / page numbers: the same text (numbers ignored) at the very top or
-    # bottom of many pages
+    # running headers / footers / page numbers: the same text (numbers ignored) at the very top, or at the
+    # very bottom, of three or more pages ("Novice — Preliminary Round One" under every page of that round).
+    # Top and bottom are counted apart, so a round's title at the top of its first page is kept.
     def key(ln):
         return re.sub(r"\d+", "#", _text(ln["runs"]).strip().lower())
+
+    def band(ln, h):
+        return "top" if ln["top"] < 0.08 * h else "bottom" if ln["bottom"] > 0.92 * h else None
     edge = Counter()
     for w, h, lines in pages:
         for ln in lines:
-            if ln["top"] < 0.08 * h or ln["bottom"] > 0.92 * h:
-                edge[key(ln)] += 1
-    repeat = {k for k, n in edge.items() if len(pages) >= 3 and n >= max(3, len(pages) // 2)}
+            b = band(ln, h)
+            if b:
+                edge[(b, key(ln))] += 1
 
     def is_furniture(ln, h):
-        at_edge = ln["top"] < 0.08 * h or ln["bottom"] > 0.92 * h
+        b = band(ln, h)
         t = _text(ln["runs"]).strip()
-        return at_edge and (key(ln) in repeat or re.fullmatch(r"(page\s*)?\d+(\s*(of|/)\s*\d+)?", t, re.I))
+        return b is not None and (edge[(b, key(ln))] >= 3 or re.fullmatch(r"(page\s*)?\d+(\s*(of|/)\s*\d+)?", t, re.I))
 
     all_lines = [(ln, w, h) for w, h, lines in pages for ln in lines if not is_furniture(ln, h)]
     xs0 = sorted(ln["x0"] for ln, _, _ in all_lines)
@@ -242,18 +246,33 @@ def _nice(t: str) -> str:
     return " ".join(w.title() if w.isupper() and len(w) > 1 and not re.fullmatch(r"[IVXL]+", w) else w for w in t.split())
 
 
+_ROUNDISH = re.compile(r"\b(round|rd|prelim\w*|semi\w*|finals?|tie-?breakers?|extra|replacements?|novice|intermediate|"
+                       r"advanced|upper|lower|level|division|div)\b", re.I)
+
+
 def _titles(groups: list[list[_Para]]):
-    """(event name or "", [title per round]). A first header line repeated at the top of several
-    rounds ("2019 PRINCETON CERTAMEN") is the event; the rest of each block is the round's title."""
+    """(event name or "", [title per round]).
+
+    A round's title is the run of round-like lines at the end of its title block ("ADVANCED" /
+    "ROUND ONE", or "Novice — Preliminary Round One"); credits such as "Edited by: ..." are skipped.
+    The event is the first line of the first block when it isn't round-like ("Princeton Certamen 2025"),
+    or a first line repeated above several rounds ("2019 PRINCETON CERTAMEN")."""
     heads = [_header_lines(g) for g in groups]
     firsts = Counter(h[0] for h in heads if len(h) >= 2)
     event = next((t for t, n in firsts.most_common(1) if n >= 2), "")
+    if not event and len(groups) > 1 and heads and len(heads[0]) >= 2 and not _ROUNDISH.search(heads[0][0]):
+        event = heads[0][0]
     titles = []
     for h in heads:
-        rest = h[1:] if (event and h and h[0] == event and len(h) >= 2) else h
-        titles.append(" — ".join(_nice(x) for x in rest) if rest else "")
-    if not event and len(groups) == 1 and len(heads[0]) >= 2:
-        titles = [" — ".join(_nice(x) for x in heads[0])]
+        tail = []
+        for line in reversed(h):
+            if not _ROUNDISH.search(line) or line == event:
+                break
+            tail.insert(0, line)
+        if not tail:
+            rest = [x for x in h if x != event]
+            tail = rest[-1:]
+        titles.append(" — ".join(_nice(x) for x in tail))
     return _nice(event), titles
 
 
