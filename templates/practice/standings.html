@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Standings: {{ s.name }} – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=4) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=5) }}">{% endblock %}
 {% block page_class %}page-practice page-standings{% endblock %}
 {% from "practice/_sheet.html" import sheet %}
 {% block content %}
+  <div class="page-head pr-page-head"><h1 class="title-on-blue">Practice</h1></div>
+  {% include "practice/_nav.html" %}
   <div class="page-head">
     <div>
       <a class="pr-back" href="{{ url_for('practice.play_page', sid=s.id) }}">← Back to the practice</a>
-      <h1 class="title-on-blue">Standings</h1>
+      <h2 class="title-on-blue">Standings</h2>
       <p class="pr-sub">{{ s.name }} · {{ round_title }}</p>
     </div>
     <div class="pr-head-actions">
-      <a class="btn btn-on-blue btn-small" href="{{ url_for('practice.index') }}">All practices</a>
-      <a class="btn btn-small" href="{{ url_for('practice.all_time_page') }}">All-time standings</a>
+      <a class="btn btn-small" href="{{ url_for('practice.all_time_page', did=nav.division.id) }}">All-time {{ nav.division.name }} standings</a>
     </div>
   </div>
 

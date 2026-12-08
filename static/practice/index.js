@@ -3,11 +3,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id);
   const listMsg = $('list-message');
   const dialog = $('start-dialog');
+  const did = $('division').dataset.divisionId;
+  const openKey = g => `practice:open:${did}:${g}`;
+  const isOpen = g => { try { return localStorage.getItem(openKey(g)) === '1'; } catch (e) { return false; } };
+  const setOpen = (g, v) => { try { v ? localStorage.setItem(openKey(g), '1') : localStorage.removeItem(openKey(g)); } catch (e) { /* private mode */ } };
+  let groupNames = [];
   let startRound = null;
 
   async function load() {
     let data;
-    try { data = await api('/practice/api/overview'); } catch (e) { say(listMsg, e.message, 'error'); return; }
+    try { data = await api(`/practice/api/overview?division=${did}`); } catch (e) { say(listMsg, e.message, 'error'); return; }
     const table = $('rounds-table');
     table.querySelectorAll('tbody').forEach(t => t.remove());
     const groups = new Map();
@@ -18,14 +23,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const names = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b));
     if (groups.has('')) names.push('');
+    groupNames = names;
     for (const g of names) {
       const rows = groups.get(g);
       const body = el('tbody', { class: 'pr-group-body' });
-      if (names.length > 1 || g) body.append(el('tr', { class: 'pr-group-head' }, el('td', { colspan: 5 },
-        el('strong', {}, g || 'Other rounds'), el('span', { class: 'muted' }, ` · ${rows.length} round${rows.length === 1 ? '' : 's'}`))));
-      for (const r of rows) body.append(roundRow(r));
+      if (g) {
+        // a tournament folds into one line: name, size, and anything to fix
+        const open = isOpen(g);
+        const qs = rows.reduce((n, r) => n + r.questions, 0);
+        const errs = rows.reduce((n, r) => n + r.errors, 0);
+        const head = el('tr', { class: 'pr-group-head' + (open ? ' is-open' : '') }, el('td', { colspan: 5 },
+          el('button', { type: 'button', class: 'pr-group-toggle', 'aria-expanded': open ? 'true' : 'false',
+            onclick: () => { setOpen(g, !isOpen(g)); load(); } },
+            el('span', { class: 'pr-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), ' ',
+            el('strong', {}, g), el('span', { class: 'muted' }, ` · ${rows.length} round${rows.length === 1 ? '' : 's'} · ${qs} questions`),
+            errs ? el('span', { class: 'missing' }, ` · ${errs} problem${errs === 1 ? '' : 's'} to fix`) : null)));
+        body.append(head);
+        if (open) for (const r of rows) body.append(roundRow(r));
+      } else {
+        if (names.length > 1) body.append(el('tr', { class: 'pr-group-head pr-group-plain' }, el('td', { colspan: 5 }, el('strong', {}, 'Other rounds'),
+          el('span', { class: 'muted' }, ` · ${rows.length}`))));
+        for (const r of rows) body.append(roundRow(r));
+      }
       table.append(body);
     }
+    const anyClosed = names.some(g => g && !isOpen(g));
+    $('toggle-all').textContent = anyClosed ? 'Open all' : 'Close all';
+    $('toggle-all').classList.toggle('hidden', !names.some(Boolean));
     fill($('tournament-names'), names.filter(Boolean).map(n => el('option', { value: n })));
     $('rounds-table').classList.toggle('hidden', !data.rounds.length);
     $('rounds-empty').classList.toggle('hidden', !!data.rounds.length);
@@ -58,6 +82,12 @@ document.addEventListener('DOMContentLoaded', () => {
         el('a', { class: 'btn btn-small btn-quiet', href: `/practice/rounds/${r.id}/edit` }, 'Edit'),
         el('button', { class: 'link danger', type: 'button', onclick: () => delRound(r) }, 'Delete')));
   }
+
+  $('toggle-all').addEventListener('click', () => {
+    const anyClosed = groupNames.some(g => g && !isOpen(g));
+    groupNames.filter(Boolean).forEach(g => setOpen(g, anyClosed));
+    load();
+  });
 
   function openStart(r) {
     startRound = r;
@@ -97,6 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const r = await api('/practice/api/rounds', new FormData(e.target), true);
       if (r.rounds.length === 1 && !r.errors.length) { window.location.href = r.edit_url; return; }
+      r.rounds.forEach(x => x.tournament && setOpen(x.tournament, true));
       say(msg, `Read ${r.rounds.length} round${r.rounds.length === 1 ? '' : 's'}. Check each one before you play it.`, r.errors.length ? 'warn' : 'ok');
       fill($('upload-results'),
         r.rounds.map(x => el('li', {}, el('a', { href: x.edit_url }, x.title), el('span', { class: 'muted' }, ` · ${x.questions} questions`))),

@@ -1,0 +1,23 @@
+{# Division tabs and the Rounds / Standings switch, at the top of every practice page.
+   nav = {divisions, division, view}: view is "rounds", "standings" or "" (a page inside the division). #}
+<nav class="pr-nav" aria-label="Practice divisions">
+  <div class="pr-div-tabs" role="tablist">
+    {% for d in nav.divisions %}
+      <a class="pr-div-tab{% if d.id == nav.division.id %} is-on{% endif %}" role="tab"
+         aria-selected="{{ 'true' if d.id == nav.division.id else 'false' }}"
+         href="{{ url_for('practice.all_time_page' if nav.view == 'standings' else 'practice.division_page', did=d.id) }}">{{ d.name }}</a>
+    {% endfor %}
+    <button type="button" class="pr-div-add" id="division-add" title="Add a division">+ Division</button>
+  </div>
+  <div class="pr-view-tabs">
+    <a class="pr-view-tab{% if nav.view == 'rounds' %} is-on{% endif %}" href="{{ url_for('practice.division_page', did=nav.division.id) }}">{{ nav.division.name }} rounds &amp; practices</a>
+    <a class="pr-view-tab{% if nav.view == 'standings' %} is-on{% endif %}" href="{{ url_for('practice.all_time_page', did=nav.division.id) }}">{{ nav.division.name }} standings</a>
+    {% if nav.view == 'rounds' %}
+      <span class="pr-spacer"></span>
+      <button type="button" class="link pr-div-manage" id="division-rename" data-id="{{ nav.division.id }}" data-name="{{ nav.division.name }}">Rename</button>
+      <button type="button" class="link danger pr-div-manage" id="division-delete" data-id="{{ nav.division.id }}" data-name="{{ nav.division.name }}">Delete division</button>
+    {% endif %}
+  </div>
+</nav>
+<script src="{{ url_for('static', filename='practice/common.js', v=3) }}"></script>
+<script src="{{ url_for('static', filename='practice/nav.js', v=1) }}"></script>

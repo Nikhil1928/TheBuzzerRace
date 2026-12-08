@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% block title %}{{ name }} – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=4) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=5) }}">{% endblock %}
 {% block page_class %}page-practice page-play{% endblock %}
 {% block content %}
+  {% include "practice/_nav.html" %}
   <div class="page-head">
     <div>
-      <a class="pr-back" href="{{ url_for('practice.index') }}">← Practice rounds</a>
+      <a class="pr-back" href="{{ url_for('practice.division_page', did=nav.division.id) }}">← {{ nav.division.name }} rounds &amp; practices</a>
       <h1 class="title-on-blue" id="session-name">{{ name }}</h1>
       <p class="pr-sub" id="round-title"></p>
     </div>
     <div class="pr-head-actions">
       <a class="btn btn-on-blue btn-small" href="{{ url_for('practice.edit_page', rid=round_id) }}">Edit round</a>
-      <a class="btn btn-small" href="{{ url_for('practice.standings_page', sid=session_id) }}">Standings</a>
+      <a class="btn btn-small" href="{{ url_for('practice.standings_page', sid=session_id) }}">This practice's standings</a>
     </div>
   </div>
 
@@ -52,6 +53,5 @@
   <div id="play-message" class="message pr-floating-message" role="alert"></div>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', filename='practice/common.js', v=2) }}"></script>
   <script src="{{ url_for('static', filename='practice/play.js', v=3) }}"></script>
 {% endblock %}

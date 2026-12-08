@@ -157,3 +157,24 @@ kbd { font-family: inherit; font-size: 0.8em; border: 1px solid var(--line); bor
 .pr-meta-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; margin-bottom: 12px; }
 .pr-meta-fields .field { margin: 0; }
 @media (max-width: 700px) { .pr-meta-fields { grid-template-columns: 1fr; } }
+
+/* ── Division tabs ──────────────────────── */
+.pr-page-head { margin-bottom: 14px; }
+.pr-nav { margin-bottom: 22px; }
+.pr-div-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-end; }
+.pr-div-tab { color: #fff; text-decoration: none; font-weight: 700; padding: 9px 20px; border-radius: 12px 12px 0 0; background: rgba(255, 255, 255, 0.14); }
+.pr-div-tab:hover { background: rgba(255, 255, 255, 0.26); color: #fff; }
+.pr-div-tab.is-on { background: var(--surface); color: var(--purple); }
+.pr-div-add { font: inherit; font-size: 0.9rem; color: var(--blue-soft); background: none; border: 1px dashed rgba(255, 255, 255, 0.5); border-radius: 10px; padding: 6px 12px; cursor: pointer; margin-left: 6px; margin-bottom: 4px; }
+.pr-div-add:hover { color: #fff; border-color: #fff; }
+.pr-view-tabs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; background: var(--surface); border-radius: 0 var(--radius-lg) var(--radius-lg) var(--radius-lg); padding: 8px 10px; box-shadow: var(--card-shadow); }
+.pr-view-tab { color: var(--ink); text-decoration: none; font-weight: 700; font-size: 0.95rem; padding: 7px 14px; border-radius: 999px; }
+.pr-view-tab:hover { background: var(--purple-tint); color: var(--purple); }
+.pr-view-tab.is-on { background: var(--purple); color: #fff; }
+.pr-div-manage { font-size: 0.85rem; }
+.pr-under-nav { margin: -8px 0 18px; }
+.pr-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.pr-group-toggle { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; width: 100%; }
+.pr-group-toggle:hover strong { color: var(--purple); text-decoration: underline; }
+.pr-caret { display: inline-block; width: 1em; color: var(--purple); }
+.pr-group-plain td { background: var(--surface-warm); }

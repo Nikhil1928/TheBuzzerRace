@@ -10,6 +10,7 @@ Every page and API call 404s for anyone who isn't an admin.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 
 from flask import (Blueprint, abort, jsonify, redirect, render_template, request,
@@ -63,6 +64,11 @@ CREATE TABLE IF NOT EXISTS practice_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS practice_events_session ON practice_events (session_id);
+CREATE TABLE IF NOT EXISTS practice_divisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS practice_players_session ON practice_players (session_id);
 """
 
@@ -77,6 +83,12 @@ def init_practice(app, is_admin, get_db):
         cols = {r[1] for r in db.execute("PRAGMA table_info(practice_rounds)").fetchall()}
         if "tournament" not in cols:              # added with bulk upload
             db.execute("ALTER TABLE practice_rounds ADD COLUMN tournament TEXT NOT NULL DEFAULT ''")
+        if "division_id" not in cols:             # added with division tabs
+            db.execute("ALTER TABLE practice_rounds ADD COLUMN division_id INTEGER")
+        if not db.execute("SELECT 1 FROM practice_divisions").fetchone():
+            for k, name in enumerate(DEFAULT_DIVISIONS):
+                db.execute("INSERT INTO practice_divisions (name, position) VALUES (?, ?)", (name, k))
+        _place_unassigned(db)
         ecols = {r[1] for r in db.execute("PRAGMA table_info(practice_events)").fetchall()}
         if "part" not in ecols:                   # which bonus (B1 / B2) a bonus help is for
             db.execute("ALTER TABLE practice_events ADD COLUMN part TEXT")
@@ -84,6 +96,42 @@ def init_practice(app, is_admin, get_db):
     finally:
         db.close()
     app.register_blueprint(bp)
+
+
+DEFAULT_DIVISIONS = ("Novice", "Advanced")
+
+
+def _divisions(db):
+    return [dict(r) for r in db.execute("SELECT id, name, position FROM practice_divisions ORDER BY position, id").fetchall()]
+
+
+def _guess_division(divs, *texts):
+    """The division whose name appears in a round's title or tournament ("Advanced — Round One"), else None."""
+    blob = " ".join(t or "" for t in texts).lower()
+    for d in divs:
+        if re.search(r"\b" + re.escape(d["name"].lower()) + r"\b", blob):
+            return d["id"]
+    return None
+
+
+def _place_unassigned(db):
+    """Rounds from before divisions existed go to the division named in their title, else the first one."""
+    divs = _divisions(db)
+    for r in db.execute("SELECT id, title, tournament FROM practice_rounds WHERE division_id IS NULL").fetchall():
+        db.execute("UPDATE practice_rounds SET division_id = ? WHERE id = ?",
+                   (_guess_division(divs, r["title"], r["tournament"]) or divs[0]["id"], r["id"]))
+
+
+def _load_division(db, did):
+    d = db.execute("SELECT id, name, position FROM practice_divisions WHERE id = ?", (did,)).fetchone()
+    if not d:
+        abort(404)
+    return dict(d)
+
+
+def _nav(db, did, view=""):
+    """What the division tabs at the top of every practice page need."""
+    return {"divisions": _divisions(db), "division": _load_division(db, did), "view": view}
 
 
 def _now():
@@ -189,7 +237,25 @@ def _round_summary(row, packet):
 @bp.route("")
 @bp.route("/")
 def index():
-    return render_template("practice/index.html")
+    db = _db()
+    try:
+        divs = _divisions(db)
+    finally:
+        db.close()
+    want = session.get("practice_division")
+    did = want if any(d["id"] == want for d in divs) else divs[0]["id"]
+    return redirect(url_for("practice.division_page", did=did))
+
+
+@bp.route("/d/<int:did>")
+def division_page(did):
+    db = _db()
+    try:
+        nav = _nav(db, did, "rounds")
+    finally:
+        db.close()
+    session["practice_division"] = did
+    return render_template("practice/index.html", nav=nav)
 
 
 @bp.route("/rounds/<int:rid>/edit")
@@ -197,31 +263,33 @@ def edit_page(rid):
     db = _db()
     try:
         row, _ = _load_round(db, rid)
+        nav = _nav(db, row["division_id"])
+        groups = [r[0] for r in db.execute("SELECT DISTINCT tournament FROM practice_rounds WHERE tournament <> '' "
+                                            "AND division_id = ? ORDER BY tournament", (row["division_id"],)).fetchall()]
     finally:
         db.close()
-    groups = [r[0] for r in db_groups()]
-    return render_template("practice/editor.html", round_id=rid, title=row["title"], tournament=row["tournament"], groups=groups)
-
-
-def db_groups():
-    db = _db()
-    try:
-        return db.execute("SELECT DISTINCT tournament FROM practice_rounds WHERE tournament <> '' ORDER BY tournament").fetchall()
-    finally:
-        db.close()
+    return render_template("practice/editor.html", round_id=rid, title=row["title"], tournament=row["tournament"],
+                           groups=groups, nav=nav)
 
 
 @bp.route("/api/overview")
 def api_overview():
+    """Rounds and practices of one division (?division=id)."""
+    try:
+        did = int(request.args.get("division"))
+    except (TypeError, ValueError):
+        return _err("Choose a division.")
     db = _db()
     try:
+        _load_division(db, did)
         rounds = []
-        for row in db.execute("SELECT * FROM practice_rounds ORDER BY id").fetchall():
+        for row in db.execute("SELECT * FROM practice_rounds WHERE division_id = ? ORDER BY id", (did,)).fetchall():
             rounds.append(_round_summary(row, Packet.model_validate_json(row["content"])))
         sess = [dict(r) for r in db.execute(
             "SELECT s.id, s.name, s.round_id, s.created_at, r.title AS round_title, r.tournament AS tournament, "
             "(SELECT COUNT(*) FROM practice_players p WHERE p.session_id = s.id) AS players "
-            "FROM practice_sessions s JOIN practice_rounds r ON r.id = s.round_id ORDER BY s.id DESC").fetchall()]
+            "FROM practice_sessions s JOIN practice_rounds r ON r.id = s.round_id WHERE r.division_id = ? ORDER BY s.id DESC",
+            (did,)).fetchall()]
     finally:
         db.close()
     return jsonify({"rounds": rounds, "sessions": sess})
@@ -239,6 +307,10 @@ def api_upload():
     if len(files) > MAX_FILES:
         return _err(f"Upload at most {MAX_FILES} files at a time.")
     tournament = _clean(request.form.get("tournament"))
+    try:
+        did = int(request.form.get("division"))
+    except (TypeError, ValueError):
+        return _err("Choose a division.")
     found, errors = [], []
     for f in files:
         fname = _clean(f.filename, 200)
@@ -268,9 +340,10 @@ def api_upload():
     now = _now()
     db = _db()
     try:
+        _load_division(db, did)
         for title, packet, fname, group in found:
-            cur = db.execute("INSERT INTO practice_rounds (title, filename, content, tournament, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-                             (title, fname, packet.model_dump_json(), group, now, now))
+            cur = db.execute("INSERT INTO practice_rounds (title, filename, content, tournament, division_id, created_at, updated_at) "
+                             "VALUES (?,?,?,?,?,?,?)", (title, fname, packet.model_dump_json(), group, did, now, now))
             created.append({"id": cur.lastrowid, "title": title, "tournament": group, "questions": len(_questions(packet)),
                             "edit_url": url_for("practice.edit_page", rid=cur.lastrowid)})
         db.commit()
@@ -284,13 +357,19 @@ def api_upload():
 
 @bp.route("/api/rounds/<int:rid>/meta", methods=["POST"])
 def api_round_meta(rid):
-    """{"tournament": "..."} moves a round into a group (blank takes it out)."""
+    """{"tournament": "..."} moves a round into a group (blank takes it out); {"division": id} moves it to another division."""
     body = _body()
     db = _db()
     try:
         _load_round(db, rid)
         if "tournament" in body:
             db.execute("UPDATE practice_rounds SET tournament = ? WHERE id = ?", (_clean(body.get("tournament")), rid))
+        if "division" in body:
+            try:
+                did = _load_division(db, int(body.get("division")))["id"]
+            except (TypeError, ValueError):
+                return _err("Choose a division.")
+            db.execute("UPDATE practice_rounds SET division_id = ? WHERE id = ?", (did, rid))
         db.commit()
     finally:
         db.close()
@@ -408,7 +487,9 @@ def api_session_create():
                          (rid, name, qs[0].uid if qs else None, _now()))
         sid = cur.lastrowid
         # carry the roster over from the last practice so the same group doesn't retype names
-        last = db.execute("SELECT id FROM practice_sessions WHERE id <> ? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        last = db.execute("SELECT s.id FROM practice_sessions s JOIN practice_rounds r ON r.id = s.round_id "
+                          "WHERE s.id <> ? AND r.division_id = (SELECT division_id FROM practice_rounds WHERE id = ?) "
+                          "ORDER BY s.id DESC LIMIT 1", (sid, rid)).fetchone()
         if body.get("copy_players", True) and last:
             for p in _players(db, last["id"]):
                 db.execute("INSERT INTO practice_players (session_id, name, team, position) VALUES (?,?,?,?)",
@@ -424,9 +505,11 @@ def play_page(sid):
     db = _db()
     try:
         s = _load_session(db, sid)
+        row, _ = _load_round(db, s["round_id"])
+        nav = _nav(db, row["division_id"])
     finally:
         db.close()
-    return render_template("practice/play.html", session_id=sid, name=s["name"], round_id=s["round_id"])
+    return render_template("practice/play.html", session_id=sid, name=s["name"], round_id=s["round_id"], nav=nav)
 
 
 @bp.route("/sessions/<int:sid>/standings")
@@ -436,20 +519,35 @@ def standings_page(sid):
         s = _load_session(db, sid)
         row, packet = _load_round(db, s["round_id"])
         table = stats.standings(_players(db, sid), _events(db, sid), packet)
+        nav = _nav(db, row["division_id"])
     finally:
         db.close()
-    return render_template("practice/standings.html", s=s, round_title=row["title"], table=table)
+    return render_template("practice/standings.html", s=s, round_title=row["title"], table=table, nav=nav)
 
 
 @bp.route("/standings")
-def all_time_page():
-    """Every practice added up, plus each player's result practice by practice.
+def all_time_redirect():
+    db = _db()
+    try:
+        divs = _divisions(db)
+    finally:
+        db.close()
+    want = session.get("practice_division")
+    did = want if any(d["id"] == want for d in divs) else divs[0]["id"]
+    return redirect(url_for("practice.all_time_page", did=did))
+
+
+@bp.route("/d/<int:did>/standings")
+def all_time_page(did):
+    """A division's practices added up, plus each player's result practice by practice.
     ?ids=3,5,8 limits it to those practices."""
     db = _db()
     try:
+        nav = _nav(db, did, "standings")
         sessions = [dict(r) for r in db.execute(
             "SELECT s.id, s.name, s.created_at, s.round_id, r.title AS round_title, r.content "
-            "FROM practice_sessions s JOIN practice_rounds r ON r.id = s.round_id ORDER BY s.id").fetchall()]
+            "FROM practice_sessions s JOIN practice_rounds r ON r.id = s.round_id WHERE r.division_id = ? ORDER BY s.id",
+            (did,)).fetchall()]
         wanted = {int(x) for arg in request.args.getlist("ids") for x in arg.split(",") if x.strip().isdigit()}
         chosen = [s for s in sessions if not wanted or s["id"] in wanted]
         packets = {}
@@ -462,8 +560,49 @@ def all_time_page():
     finally:
         db.close()
     table = stats.combined(parts)
+    session["practice_division"] = did
     return render_template("practice/all_time.html", table=table, sessions=sessions,
-                           chosen={s["id"] for s in chosen}, filtered=bool(wanted))
+                           chosen={s["id"] for s in chosen}, filtered=bool(wanted), nav=nav)
+
+
+@bp.route("/api/divisions", methods=["POST"])
+def api_divisions():
+    """{"action": "add", "name"} | {"action": "rename", "id", "name"} | {"action": "delete", "id"} (only when empty)."""
+    body = _body()
+    action = body.get("action")
+    db = _db()
+    try:
+        divs = _divisions(db)
+        name = _clean(body.get("name"), 40)
+        if action in ("add", "rename"):
+            if not name:
+                return _err("Type a name.")
+            if any(d["name"].lower() == name.lower() and d["id"] != body.get("id") for d in divs):
+                return _err(f"There's already a {name} division.")
+        if action == "add":
+            cur = db.execute("INSERT INTO practice_divisions (name, position) VALUES (?, ?)",
+                             (name, max([d["position"] for d in divs] + [0]) + 1))
+            did = cur.lastrowid
+        elif action in ("rename", "delete"):
+            try:
+                did = _load_division(db, int(body.get("id")))["id"]
+            except (TypeError, ValueError):
+                return _err("Unknown division.")
+            if action == "rename":
+                db.execute("UPDATE practice_divisions SET name = ? WHERE id = ?", (name, did))
+            else:
+                if db.execute("SELECT 1 FROM practice_rounds WHERE division_id = ?", (did,)).fetchone():
+                    return _err("Move or delete this division's rounds first.")
+                if len(divs) == 1:
+                    return _err("Keep at least one division.")
+                db.execute("DELETE FROM practice_divisions WHERE id = ?", (did,))
+                did = next(d["id"] for d in divs if d["id"] != did)
+        else:
+            return _err("Unknown action.")
+        db.commit()
+    finally:
+        db.close()
+    return jsonify({"status": "success", "id": did, "url": url_for("practice.division_page", did=did)})
 
 
 @bp.route("/api/sessions/<int:sid>")

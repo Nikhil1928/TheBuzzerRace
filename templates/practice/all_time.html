@@ -1,26 +1,23 @@
 {% extends "base.html" %}
-{% block title %}All-time standings – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=4) }}">{% endblock %}
+{% block title %}{{ nav.division.name }} standings – Practice{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=5) }}">{% endblock %}
 {% block page_class %}page-practice page-standings{% endblock %}
 {% from "practice/_sheet.html" import sheet %}
 {% block content %}
-  <div class="page-head">
-    <div>
-      <a class="pr-back" href="{{ url_for('practice.index') }}">← Practice rounds</a>
-      <h1 class="title-on-blue">All-time standings</h1>
-      <p class="pr-sub">
-        {% if filtered %}{{ chosen|length }} of {{ sessions|length }} practices{% else %}All {{ sessions|length }} practice{{ '' if sessions|length == 1 else 's' }}{% endif %}
-      </p>
-    </div>
-  </div>
+  <div class="page-head pr-page-head"><h1 class="title-on-blue">Practice</h1></div>
+  {% include "practice/_nav.html" %}
+  <p class="pr-sub pr-under-nav">
+    {{ nav.division.name }} standings ·
+    {% if filtered %}{{ chosen|length }} of {{ sessions|length }} practices{% else %}all {{ sessions|length }} practice{{ '' if sessions|length == 1 else 's' }}{% endif %}
+  </p>
 
   {% if not sessions %}
-    <section class="panel"><p class="muted">No practices yet.</p></section>
+    <section class="panel"><p class="muted">No {{ nav.division.name }} practices yet.</p></section>
   {% else %}
     <section class="panel pr-filter">
       <details {% if filtered %}open{% endif %}>
         <summary>Choose which practices count</summary>
-        <form method="get" action="{{ url_for('practice.all_time_page') }}">
+        <form method="get" action="{{ url_for('practice.all_time_page', did=nav.division.id) }}">
           <ul class="pr-pick-list">
             {% for s in sessions|reverse %}
               <li><label class="checkbox"><input type="checkbox" name="ids" value="{{ s.id }}" {% if s.id in chosen %}checked{% endif %}>
@@ -29,7 +26,7 @@
           </ul>
           <div class="buttons">
             <button type="submit" class="btn btn-small">Show these</button>
-            <a class="btn btn-small btn-quiet" href="{{ url_for('practice.all_time_page') }}">All practices</a>
+            <a class="btn btn-small btn-quiet" href="{{ url_for('practice.all_time_page', did=nav.division.id) }}">All practices</a>
           </div>
         </form>
       </details>

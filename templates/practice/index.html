@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Practice – The Buzzer Race{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=4) }}">{% endblock %}
+{% block title %}{{ nav.division.name }} practice – The Buzzer Race{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=5) }}">{% endblock %}
 {% block page_class %}page-practice{% endblock %}
 {% block content %}
-  <div class="page-head">
-    <h1 class="title-on-blue">Practice rounds</h1>
-    <div class="pr-head-actions"><a class="btn btn-small" href="{{ url_for('practice.all_time_page') }}">All-time standings</a></div>
-  </div>
+  <div class="page-head pr-page-head"><h1 class="title-on-blue">Practice</h1></div>
+  {% include "practice/_nav.html" %}
+  <div id="division" data-division-id="{{ nav.division.id }}" data-division-name="{{ nav.division.name }}"></div>
 
   <section class="panel">
-    <h2>Upload rounds</h2>
+    <h2>Upload {{ nav.division.name }} rounds</h2>
     <p class="muted">Word (.docx) or PDF. Choose one round, several files at once, or one file holding a whole tournament: each round gets split out so you can check and play it on its own.</p>
     <form id="upload-form" class="pr-upload">
+      <input type="hidden" name="division" value="{{ nav.division.id }}">
       <div class="field">
         <label for="upload-file">Files</label>
         <input id="upload-file" name="file" type="file" accept=".docx,.pdf" class="input" multiple required>
@@ -28,8 +28,8 @@
   </section>
 
   <section class="panel">
-    <h2>Rounds</h2>
-    <p id="rounds-empty" class="muted hidden">No rounds yet. Upload one above.</p>
+    <div class="pr-section-head"><h2>Rounds</h2><button type="button" class="link" id="toggle-all">Open all</button></div>
+    <p id="rounds-empty" class="muted hidden">No {{ nav.division.name }} rounds yet. Upload one above.</p>
     <div class="table-wrap">
       <table id="rounds-table" class="hidden">
         <thead><tr><th>Round</th><th>Questions</th><th>To check</th><th>Updated</th><th></th></tr></thead>
@@ -39,7 +39,7 @@
 
   <section class="panel">
     <h2>Practices</h2>
-    <p id="sessions-empty" class="muted hidden">No practices yet. Pick a round above and press Start practice.</p>
+    <p id="sessions-empty" class="muted hidden">No {{ nav.division.name }} practices yet. Pick a round above and press Start practice.</p>
     <div class="table-wrap">
       <table id="sessions-table" class="hidden">
         <thead><tr><th>Practice</th><th>Round</th><th>Players</th><th>Started</th><th></th></tr></thead>
@@ -57,7 +57,7 @@
         <label for="start-name">Name this practice</label>
         <input id="start-name" class="input" maxlength="80">
       </div>
-      <label class="checkbox"><input type="checkbox" id="start-copy" checked> Bring over the players from the last practice</label>
+      <label class="checkbox"><input type="checkbox" id="start-copy" checked> Bring over the players from the last {{ nav.division.name }} practice</label>
       <div class="buttons">
         <button type="submit" class="btn" value="start">Start</button>
         <button type="button" class="btn btn-quiet" id="start-cancel">Cancel</button>
@@ -66,6 +66,5 @@
   </dialog>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', filename='practice/common.js', v=2) }}"></script>
-  <script src="{{ url_for('static', filename='practice/index.js', v=2) }}"></script>
+  <script src="{{ url_for('static', filename='practice/index.js', v=3) }}"></script>
 {% endblock %}

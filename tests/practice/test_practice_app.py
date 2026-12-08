@@ -67,7 +67,7 @@ def client(ab, user_id):
 
 
 def token(c):
-    html = c.get("/practice", base_url="https://localhost").get_data(as_text=True)
+    html = c.get("/practice/d/1", base_url="https://localhost").get_data(as_text=True)
     return re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
 
 
@@ -80,13 +80,15 @@ def test_only_admins_can_see_it(ctx):
     anon = client(ab, None)
     r = anon.get("/practice", base_url="https://localhost")
     assert r.status_code == 302 and "/login" in r.headers["Location"]
-    assert anon.get("/practice/api/overview", base_url="https://localhost").status_code == 401
+    assert anon.get("/practice/api/overview?division=1", base_url="https://localhost").status_code == 401
     other = client(ab, 5)
     assert other.get("/practice", base_url="https://localhost").status_code == 404
-    assert other.get("/practice/api/overview", base_url="https://localhost").status_code == 404
+    assert other.get("/practice/api/overview?division=1", base_url="https://localhost").status_code == 404
     admin = client(ab, 18)
-    page = admin.get("/practice", base_url="https://localhost")
-    assert page.status_code == 200 and b"Practice rounds" in page.data
+    r = admin.get("/practice", base_url="https://localhost")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/practice/d/1")
+    page = admin.get("/practice/d/1", base_url="https://localhost")
+    assert page.status_code == 200 and b"Novice rounds" in page.data and b"Advanced" in page.data
 
 
 def test_full_practice(ctx):
@@ -95,17 +97,17 @@ def test_full_practice(ctx):
     tok = token(c)
 
     # upload needs the CSRF token
-    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "novice.docx"), "title": "Novice 1"},
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(_round_docx()), "novice.docx"), "title": "Novice 1"},
                content_type="multipart/form-data", base_url="https://localhost")
     assert r.status_code == 400
-    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "novice.docx"), "title": "Novice 1"},
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(_round_docx()), "novice.docx"), "title": "Novice 1"},
                content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
     assert r.status_code == 200, r.json
     rid = r.json["id"]
-    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(b"not a doc"), "x.pdf")},
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(b"not a doc"), "x.pdf")},
                content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
     assert r.status_code == 400 and "PDF" in r.json["message"]
-    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(b"x"), "x.txt")},
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(b"x"), "x.txt")},
                content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
     assert r.status_code == 400 and ".docx" in r.json["message"]
 
@@ -245,7 +247,7 @@ def test_all_time_page(ctx):
     ab, _ = ctx
     c = client(ab, 18)
     tok = token(c)
-    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "r.docx")},
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(_round_docx()), "r.docx")},
                content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
     rid = r.json["id"]
     q = c.get(f"/practice/api/rounds/{rid}", base_url="https://localhost").json["questions"][1]
@@ -256,12 +258,12 @@ def test_all_time_page(ctx):
         post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "add", "kind": "correct", "item_uid": q["uid"],
                                                                "player_id": st["players"][0]["id"], "word": 2})
         sids.append(sid)
-    html = c.get("/practice/standings", base_url="https://localhost").get_data(as_text=True)
+    html = c.get("/practice/d/1/standings", base_url="https://localhost").get_data(as_text=True)
     assert "Week 1" in html and "Week 2" in html and "Practice by practice" in html
     assert re.search(r'pr-name">Livia</td>\s*<td class="num">2</td>', html), "played two practices"
-    html = c.get(f"/practice/standings?ids={sids[0]}", base_url="https://localhost").get_data(as_text=True)
+    html = c.get(f"/practice/d/1/standings?ids={sids[0]}", base_url="https://localhost").get_data(as_text=True)
     assert "1 of" in html and re.search(r'pr-name">Livia</td>\s*<td class="num">1</td>', html)
-    assert client(ab, 5).get("/practice/standings", base_url="https://localhost").status_code == 404
+    assert client(ab, 5).get("/practice/d/1/standings", base_url="https://localhost").status_code == 404
 
 
 
@@ -284,7 +286,7 @@ def test_bulk_upload_splits_and_groups(ctx):
     c = client(ab, 18)
     tok = token(c)
     pdf = open(os.path.join(os.path.dirname(__file__), "fixtures", "two_rounds.pdf"), "rb").read()
-    r = c.post("/practice/api/rounds", data={
+    r = c.post("/practice/api/rounds", data={"division": "1", 
         "file": [(io.BytesIO(_two_round_docx()), "Yale Novice.docx"), (io.BytesIO(pdf), "Yale Novice B.pdf"),
                  (io.BytesIO(_round_docx()), "single.docx"), (io.BytesIO(b"junk"), "broken.pdf")],
     }, content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
@@ -296,13 +298,13 @@ def test_bulk_upload_splits_and_groups(ctx):
     assert len(r.json["errors"]) == 1 and "broken.pdf" in r.json["errors"][0]
 
     # a typed tournament name groups everything in the upload
-    r = c.post("/practice/api/rounds", data={"file": [(io.BytesIO(_round_docx()), "a.docx"), (io.BytesIO(_round_docx()), "b.docx")],
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": [(io.BytesIO(_round_docx()), "a.docx"), (io.BytesIO(_round_docx()), "b.docx")],
                                              "tournament": "Fall League"},
                content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
     assert [x["tournament"] for x in r.json["rounds"]] == ["Fall League", "Fall League"]
     rid = r.json["rounds"][0]["id"]
     assert post(c, tok, f"/practice/api/rounds/{rid}/meta", {"tournament": "Spring"}).status_code == 200
-    ov = c.get("/practice/api/overview", base_url="https://localhost").json
+    ov = c.get("/practice/api/overview?division=1", base_url="https://localhost").json
     assert next(x for x in ov["rounds"] if x["id"] == rid)["tournament"] == "Spring"
     assert "Spring" in c.get(f"/practice/rounds/{rid}/edit", base_url="https://localhost").get_data(as_text=True)
 
@@ -369,7 +371,7 @@ def test_bonus_split_through_the_api(ctx):
     ab, _ = ctx
     c = client(ab, 18)
     tok = token(c)
-    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "r.docx")}, content_type="multipart/form-data",
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(_round_docx()), "r.docx")}, content_type="multipart/form-data",
                headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
     q = c.get(f"/practice/api/rounds/{r.json['id']}", base_url="https://localhost").json["questions"][0]
     sid = post(c, tok, "/practice/api/sessions", {"round_id": r.json["id"], "copy_players": False}).json["id"]
@@ -384,3 +386,71 @@ def test_bonus_split_through_the_api(ctx):
                                                                 "player_id": ids[0], "part": "nope"}).status_code == 400
     html = c.get(f"/practice/sessions/{sid}/standings", base_url="https://localhost").get_data(as_text=True)
     assert ">2.5</td>" in html
+
+
+
+def test_divisions_keep_rounds_practices_and_standings_apart(ctx):
+    ab, db = ctx
+    c = client(ab, 18)
+    tok = token(c)
+    up = lambda div, name: c.post("/practice/api/rounds", data={"division": str(div), "file": (io.BytesIO(_round_docx()), name)},
+                                  content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"},
+                                  base_url="https://localhost").json["id"]
+    nov, adv = up(1, "nov.docx"), up(2, "adv.docx")
+    ov = lambda div: c.get(f"/practice/api/overview?division={div}", base_url="https://localhost").json
+    assert nov in [r["id"] for r in ov(1)["rounds"]] and nov not in [r["id"] for r in ov(2)["rounds"]]
+    assert adv in [r["id"] for r in ov(2)["rounds"]]
+    assert c.post("/practice/api/rounds", data={"file": (io.BytesIO(_round_docx()), "x.docx")}, content_type="multipart/form-data",
+                  headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost").status_code == 400
+
+    # the roster carries over within a division only
+    s_nov = post(c, tok, "/practice/api/sessions", {"round_id": nov, "name": "Nov A", "copy_players": False}).json["id"]
+    post(c, tok, f"/practice/api/sessions/{s_nov}/players", {"action": "add", "name": "Nora"})
+    s_adv = post(c, tok, "/practice/api/sessions", {"round_id": adv, "name": "Adv A"}).json["id"]
+    assert [p["name"] for p in c.get(f"/practice/api/sessions/{s_adv}", base_url="https://localhost").json["players"]] != ["Nora"]
+    s_nov2 = post(c, tok, "/practice/api/sessions", {"round_id": nov, "name": "Nov B"}).json["id"]
+    assert [p["name"] for p in c.get(f"/practice/api/sessions/{s_nov2}", base_url="https://localhost").json["players"]] == ["Nora"]
+
+    # standings per division; the last division visited is where /practice and /practice/standings go
+    assert "Nov A" in c.get("/practice/d/1/standings", base_url="https://localhost").get_data(as_text=True)
+    html = c.get("/practice/d/2/standings", base_url="https://localhost").get_data(as_text=True)
+    assert "Adv A" in html and "Nov A" not in html and "Advanced standings" in html
+    assert c.get("/practice/standings", base_url="https://localhost").headers["Location"].endswith("/practice/d/2/standings")
+    assert c.get("/practice", base_url="https://localhost").headers["Location"].endswith("/practice/d/2")
+    for page in (f"/practice/sessions/{s_adv}", f"/practice/sessions/{s_adv}/standings", f"/practice/rounds/{adv}/edit"):
+        assert "/practice/d/2/standings" in c.get(page, base_url="https://localhost").get_data(as_text=True), page
+
+    # move a round; add, rename and delete divisions
+    assert post(c, tok, f"/practice/api/rounds/{nov}/meta", {"division": 2}).status_code == 200
+    assert nov in [r["id"] for r in ov(2)["rounds"]]
+    r = post(c, tok, "/practice/api/divisions", {"action": "add", "name": "Intermediate"})
+    new = r.json["id"]
+    assert post(c, tok, "/practice/api/divisions", {"action": "add", "name": "intermediate"}).status_code == 400
+    assert post(c, tok, "/practice/api/divisions", {"action": "rename", "id": new, "name": "Upper Level"}).status_code == 200
+    assert b"Upper Level" in c.get(f"/practice/d/{new}", base_url="https://localhost").data
+    assert post(c, tok, "/practice/api/divisions", {"action": "delete", "id": 2}).status_code == 400, "has rounds"
+    assert post(c, tok, "/practice/api/divisions", {"action": "delete", "id": new}).status_code == 200
+
+
+def test_old_rounds_are_placed_in_a_division():
+    """Rounds saved before divisions existed go to the division their title names."""
+    import practice
+    tmp = tempfile.mkdtemp()
+    path = os.path.join(tmp, "old.db")
+    con = sqlite3.connect(path)
+    con.executescript("""CREATE TABLE practice_rounds (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, filename TEXT,
+      content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, tournament TEXT NOT NULL DEFAULT '');""")
+    con.execute("INSERT INTO practice_rounds (title, content, created_at, updated_at, tournament) VALUES ('Advanced — Round One', '{}', 'x', 'x', '2019 Princeton')")
+    con.execute("INSERT INTO practice_rounds (title, content, created_at, updated_at) VALUES ('Week 3 practice', '{}', 'x', 'x')")
+    con.commit()
+
+    def get_db():
+        c = sqlite3.connect(path)
+        c.row_factory = sqlite3.Row
+        return c
+
+    from flask import Flask
+    practice.init_practice(Flask("t"), lambda: True, get_db)
+    rows = sqlite3.connect(path).execute(
+        "SELECT r.title, d.name FROM practice_rounds r JOIN practice_divisions d ON d.id = r.division_id ORDER BY r.id").fetchall()
+    assert rows == [("Advanced — Round One", "Advanced"), ("Week 3 practice", "Novice")]
