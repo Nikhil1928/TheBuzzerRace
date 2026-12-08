@@ -107,3 +107,21 @@ def test_multi_word_title_italic_across_the_plain_space():
     assert not [f for f in lint_packet(pk) if f.code == "title-italic"]
     pk = Packet(items=[Item(uid="q", kind="question", number=1, tossup=TossUp(html="Which poet wrote <i>Ars</i> Amatoria?"))])
     assert [f for f in lint_packet(pk) if f.code == "title-italic"], "half-italic title is still flagged"
+
+
+def test_single_slash_is_judged_inside_each_bracket_group():
+    from practice.packet.lint import _multiword_single_slash as bad
+    for ok in ["(TO / I) {WIN / CONQUER / DEFEAT} and (TO / I) LIVE (RESPECTIVELY)", "SALIĪ / MARS", "{HELLO / GREETINGS}",
+               "LEGION(S) / LEGIŌ(NĒS)", "MANIPLE(S) / MANIPULUS / MANIPULĪ", "CAESAR [ACCEPT A / B C]", "I {SEND // AM SENDING} IT"]:
+        assert bad(ok) is None, ok
+    for no in ["OVID/PUBLIUS OVIDIUS NASO", "THE TROJAN WAR / THE FALL OF TROY", "{THE GREEK / A ROMAN} WAR"]:
+        assert bad(no) is not None, no
+
+
+def test_a_name_is_not_a_book_title():
+    from practice.packet.models import Item, Packet, TossUp
+    def flags(html):
+        pk = Packet(items=[Item(uid="q", kind="question", number=1, tossup=TossUp(html=html))])
+        return [f for f in lint_packet(pk) if f.code == "title-italic"]
+    assert not flags("Petillius Cerialis, Suetonius Paulinus, and Julius Agricola were all governors of what province?")
+    assert flags("Which historian wrote the Agricola about his father-in-law?")

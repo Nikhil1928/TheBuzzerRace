@@ -9,7 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let st = null;          // {session, players, teams, events}
   let round = null;       // {title, questions, categories}
   let cur = 0;            // index into round.questions
-  let popWord = null;
+  let popUnit = null;
 
   const q = () => round.questions[cur];
   // 10 -> "10", 2.5 -> "2.5", 1.666 -> "1.67"
@@ -38,18 +38,19 @@ document.addEventListener('DOMContentLoaded', () => {
     if (save) api(`/practice/api/sessions/${sid}/update`, { current_uid: q().uid }).catch(() => {});
   }
 
-  function wordMarks() {
+  // buzzes by buzz point (0-based): an event's position is its buzz point + 1
+  function unitMarks() {
     const marks = {};
     for (const e of eventsHere()) {
-      if (e.word === null || e.word === undefined) continue;
-      (marks[e.word] = marks[e.word] || []).push(e);
+      if (e.kind === 'bonus' || !e.position) continue;
+      (marks[e.position - 1] = marks[e.position - 1] || []).push(e);
     }
     return marks;
   }
 
   function renderQuestion() {
     const item = q();
-    const marks = wordMarks();
+    const marks = unitMarks();
     const here = eventsHere();
     const buzzes = here.filter(e => e.kind !== 'bonus');
     const helped = new Set(here.filter(e => e.kind === 'bonus').map(e => e.player_id));
@@ -58,23 +59,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const tossup = tu ? el('div', { class: 'pr-tu' },
       el('p', { class: 'pr-reader' },
         el('span', { class: 'pr-qnum' }, `${item.number}.`), ' ',
-        tu.words.map((w, i) => {
-          const m = marks[i] || [];
-          const cls = ['pr-word'];
-          if (!w.buzzable) cls.push('is-setup');
-          if (m.some(e => e.kind === 'correct')) cls.push('is-correct');
-          else if (m.length) cls.push('is-neg');
-          const who = m.map(e => `${player(e.player_id)?.name || '?'} ${e.kind === 'correct' ? '✓' : '✗'}`).join(', ');
-          return [w.br ? el('br') : (i ? ' ' : ''),
-            el('button', { type: 'button', class: cls.join(' '), html: w.html, title: who || null, dataset: { word: i } })];
-        })),
+        tu.words.map((w, i) => [w.br ? el('br') : (i ? ' ' : ''),
+          // a word is one piece, or several when it was split into more than one buzz point
+          w.pieces.map(pc => {
+            if (pc.unit === null) return el('span', { class: 'pr-word is-setup', html: pc.html });
+            const m = marks[pc.unit] || [];
+            const cls = ['pr-word'];
+            if (m.some(e => e.kind === 'correct')) cls.push('is-correct');
+            else if (m.length) cls.push('is-neg');
+            if (w.pieces.length > 1) cls.push('is-piece');
+            const who = m.map(e => `${player(e.player_id)?.name || '?'} ${e.kind === 'correct' ? '✓' : '✗'}`).join(', ');
+            return el('button', { type: 'button', class: cls.join(' '), html: pc.html, title: who || null, dataset: { unit: pc.unit } });
+          })])),
       el('p', { class: 'pr-answerline', html: tu.answer || '<em>No answer</em>' })) : el('p', { class: 'muted' }, 'This question has no toss-up.');
 
     const log = buzzes.length ? el('ul', { class: 'pr-buzz-log' }, buzzes.map(e => {
       const p = player(e.player_id);
       return el('li', { class: e.kind === 'correct' ? 'is-correct' : 'is-neg' },
         el('strong', {}, p ? p.name : 'Removed player'), e.kind === 'correct' ? ' got it (+10)' : ' negged',
-        e.position ? el('span', { class: 'muted' }, ` at word ${e.position}`) : null, ' ',
+        e.position ? el('span', { class: 'muted' }, ` at buzz point ${e.position}`) : null, ' ',
         el('button', { type: 'button', class: 'link', onclick: () => event({ action: 'remove', id: e.id }) }, 'Undo'));
     })) : null;
 
@@ -162,17 +165,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── the buzz box ─────────────────────────────────────────
-  function closePop() { pop.classList.add('hidden'); popWord = null; document.querySelectorAll('.pr-word.is-open').forEach(w => w.classList.remove('is-open')); }
+  const unitButtons = u => document.querySelectorAll(`#question .pr-word[data-unit="${u}"]`);
+  function closePop() { pop.classList.add('hidden'); popUnit = null; document.querySelectorAll('.pr-word.is-open').forEach(w => w.classList.remove('is-open')); }
 
   function openPop(btn) {
-    const word = Number(btn.dataset.word);
-    popWord = word;
+    const unit = Number(btn.dataset.unit);
+    popUnit = unit;
     document.querySelectorAll('.pr-word.is-open').forEach(w => w.classList.remove('is-open'));
-    btn.classList.add('is-open');
+    unitButtons(unit).forEach(b => b.classList.add('is-open'));
     const item = q();
     const here = eventsHere().filter(e => e.kind !== 'bonus');
     const status = new Map(here.map(e => [e.player_id, e.kind]));
-    const text = item.tossup.words[word]?.text || '';
+    const text = [...unitButtons(unit)].map(b => b.textContent).join(' ').replace(/ ([—–…,;:.!?])/g, '$1');
     fill(pop, 
       el('div', { class: 'pr-pop-head' }, el('strong', {}, `Buzz on “${text}”`), el('button', { type: 'button', class: 'pr-pop-close', 'aria-label': 'Close', onclick: closePop }, '×')),
       st.players.length ? el('table', { class: 'pr-pop-table' }, st.players.map((p, i) => el('tr', {},
@@ -191,18 +195,24 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function mark(pid, kind) {
-    const word = popWord;
+    const unit = popUnit;
     closePop();
-    await event({ action: 'add', kind, item_uid: q().uid, player_id: pid, word });
+    await event({ action: 'add', kind, item_uid: q().uid, player_id: pid, unit });
   }
 
   $('question').addEventListener('click', (e) => {
-    const btn = e.target.closest('.pr-word');
+    const btn = e.target.closest('button.pr-word');
     if (!btn) return;
     e.stopPropagation();
-    if (popWord === Number(btn.dataset.word) && !pop.classList.contains('hidden')) closePop(); else openPop(btn);
+    if (popUnit === Number(btn.dataset.unit) && !pop.classList.contains('hidden')) closePop(); else openPop(btn);
   });
-  document.addEventListener('click', (e) => { if (!pop.contains(e.target) && !e.target.closest('.pr-word')) closePop(); });
+  // joined words light up together, so it's clear they're one buzz point
+  $('question').addEventListener('mouseover', (e) => {
+    const btn = e.target.closest('button.pr-word');
+    document.querySelectorAll('.pr-word.is-hover').forEach(b => b.classList.remove('is-hover'));
+    if (btn) unitButtons(btn.dataset.unit).forEach(b => b.classList.add('is-hover'));
+  });
+  document.addEventListener('click', (e) => { if (!pop.contains(e.target) && !e.target.closest('button.pr-word')) closePop(); });
 
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest('input, textarea, select, [contenteditable="true"]');

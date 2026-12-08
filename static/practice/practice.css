@@ -178,3 +178,22 @@ kbd { font-family: inherit; font-size: 0.8em; border: 1px solid var(--line); bor
 .pr-group-toggle:hover strong { color: var(--purple); text-decoration: underline; }
 .pr-caret { display: inline-block; width: 1em; color: var(--purple); }
 .pr-group-plain td { background: var(--surface-warm); }
+
+/* ── Buzz points (editor) and pieces (moderator) ── */
+.pr-buzz-panel { border: 2px solid var(--blue); border-radius: var(--radius); padding: 10px 14px; background: #fff; }
+.pr-buzz-panel > .pr-row { margin-top: 0; }
+.pr-buzz-words { line-height: 2.3; }
+.pr-bw { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; border-radius: 4px; }
+.pr-bw-piece { padding: 2px 1px; }
+.pr-bw-piece.u-even { background: #e8eefb; }
+.pr-bw-piece.u-odd { background: #f6e7ff; }
+.pr-bw-piece + .pr-bw-piece { border-left: 2px solid var(--purple); }
+.pr-bw.is-setup { color: #9aa1ad; }
+.pr-bw.is-skipped { color: #9aa1ad; text-decoration: line-through; }
+.pr-bw.is-picked { outline: 3px solid var(--purple); outline-offset: 1px; }
+.pr-bw:hover { outline: 2px solid var(--blue); }
+.pr-gap.is-joined { background: inherit; }
+.pr-buzz-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.pr-word.is-piece { padding: 0; }
+.pr-word.is-piece + .pr-word.is-piece { box-shadow: inset 2px 0 0 #d4c3e8; }
+.pr-word.is-hover { background: var(--purple-tint); box-shadow: 0 0 0 2px var(--purple-tint); }

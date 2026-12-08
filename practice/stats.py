@@ -21,17 +21,10 @@ UNCATEGORIZED = "No category"
 POINTS = {"correct": TOSSUP_POINTS, "neg": 0, "bonus": BONUS_POINTS}
 
 
-def buzzable(tossup) -> list[int]:
-    """Word indices a player can buzz on."""
-    from .packet.prelude_html import html_to_word_count
-    n = html_to_word_count(tossup.html)
-    mute = set(tossup.mute or [])
-    return [w for w in range(tossup.preamble, n) if w not in mute]
-
-
-def buzz_position(tossup, word: int) -> int:
-    """1 for the first buzzable word, 2 for the next, ... A click on setup text counts as 1."""
-    return max(1, sum(1 for w in buzzable(tossup) if w <= word))
+def buzz_count(tossup) -> int:
+    """How many buzz points the toss-up has (see reader.units)."""
+    from .reader import units
+    return units(tossup)[1]
 
 
 def _blank():

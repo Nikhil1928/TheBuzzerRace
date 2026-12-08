@@ -58,15 +58,15 @@ def words(html: str) -> list[dict]:
     p = _Runs()
     p.feed(html)
     p.close()
-    out, cur_html, cur_text = [], [], []
+    out, cur_html, cur_text, cur_runs = [], [], [], []
     pending_br = False
 
     def flush():
-        nonlocal cur_html, cur_text, pending_br
+        nonlocal cur_html, cur_text, cur_runs, pending_br
         if cur_text:
-            out.append({"html": "".join(cur_html), "text": "".join(cur_text), "br": pending_br and bool(out)})
+            out.append({"html": "".join(cur_html), "text": "".join(cur_text), "br": pending_br and bool(out), "runs": cur_runs})
             pending_br = False
-        cur_html, cur_text = [], []
+        cur_html, cur_text, cur_runs = [], [], []
 
     for text, b, i, u in p.runs:
         if text == "\n":
@@ -79,6 +79,7 @@ def words(html: str) -> list[dict]:
                 if piece:
                     cur_html.append(_run_html("".join(piece), b, i, u))
                     cur_text.append("".join(piece))
+                    cur_runs.append(("".join(piece), b, i, u))
                     piece = []
                 flush()
             else:
@@ -86,8 +87,69 @@ def words(html: str) -> list[dict]:
         if piece:
             cur_html.append(_run_html("".join(piece), b, i, u))
             cur_text.append("".join(piece))
+            cur_runs.append(("".join(piece), b, i, u))
     flush()
     return out
+
+
+def _slice_html(runs, lo, hi):
+    """Characters lo..hi of a word, formatting kept."""
+    parts, pos = [], 0
+    for t, b, i, u in runs:
+        a, z = max(lo, pos), min(hi, pos + len(t))
+        if a < z:
+            parts.append(_run_html(t[a - pos:z - pos], b, i, u))
+        pos += len(t)
+    return "".join(parts)
+
+
+def units(tossup) -> tuple[list[dict], int]:
+    """The toss-up's words cut into buzz points, as janus defines them.
+
+    Returns ([{"br", "text", "pieces": [{"html", "unit"}]}], number of buzz points). `unit` is the
+    0-based buzz point a piece belongs to, or None for words players can't buzz on (setup text before
+    the start, skipped words). Joined words ("groups") share one buzz point; a split word ("splits")
+    gives one buzz point per piece; a stand-alone mark ("—", "…") goes with the word before it."""
+    ws = words(tossup.html)
+    pre = tossup.preamble or 0
+    mute = set(tossup.mute or [])
+    groups = {g[0]: g[1] for g in (tossup.groups or []) if len(g) == 2 and g[1] >= g[0]}
+    splits = {int(k): sorted(v) for k, v in (tossup.splits or {}).items() if str(k).isdigit()}
+    out = [{"br": w["br"], "text": w["text"], "pieces": []} for w in ws]
+    n = 0
+    last_end = None                      # word index the latest buzz point ended on
+    i = 0
+    while i < len(ws):
+        w = ws[i]
+        if i < pre:
+            out[i]["pieces"].append({"html": w["html"], "unit": None})
+            i += 1
+            continue
+        if n and last_end == i - 1 and not any(c.isalnum() for c in w["text"]):
+            out[i]["pieces"].append({"html": w["html"], "unit": n - 1})
+            last_end = i
+            i += 1
+            continue
+        if i in groups:
+            end = min(groups[i], len(ws) - 1)
+            for k in range(i, end + 1):
+                out[k]["pieces"].append({"html": ws[k]["html"], "unit": n})
+            n += 1
+            last_end = end
+            i = end + 1
+            continue
+        if i in mute:
+            out[i]["pieces"].append({"html": w["html"], "unit": None})
+            i += 1
+            continue
+        cuts = [o for o in splits.get(i, []) if 0 < o < len(w["text"])]
+        edges = [0] + cuts + [len(w["text"])]
+        for a, z in zip(edges, edges[1:]):
+            out[i]["pieces"].append({"html": _slice_html(w["runs"], a, z) if cuts else w["html"], "unit": n})
+            n += 1
+        last_end = i
+        i += 1
+    return out, n
 
 
 def runs_html(runs) -> str:

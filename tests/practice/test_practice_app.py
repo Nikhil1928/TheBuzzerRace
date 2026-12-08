@@ -143,9 +143,9 @@ def test_full_practice(ctx):
     ev = lambda **b: post(c, tok, f"/practice/api/sessions/{sid}/events", dict(action="add", **b))
     pre = q1["tossup"]["preamble"]
     # Q1 (History): Ana and Ben both neg, then Cy gets it on the 3rd buzzable word
-    assert ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ana"], word=pre).status_code == 200
-    ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ben"], word=pre + 1)
-    st = ev(kind="correct", item_uid=q1["uid"], player_id=ids["Cy"], word=pre + 2).json
+    assert ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ana"], unit=0).status_code == 200
+    ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ben"], unit=1)
+    st = ev(kind="correct", item_uid=q1["uid"], player_id=ids["Cy"], unit=2).json
     e = [x for x in st["events"] if x["kind"] == "correct"][0]
     assert e["position"] == 3
     # Ana helped on Q1's bonus; tapping twice takes it back, a third time gives it again
@@ -156,15 +156,15 @@ def test_full_practice(ctx):
     st = ev(kind="bonus", item_uid=q1["uid"], player_id=ids["Ana"], part=b1).json
     assert sum(1 for x in st["events"] if x["kind"] == "bonus") == 1
     # Q2 (Language): Ben right at word 2, then corrected to Ana at word 4 (only one person can be right)
-    ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ben"], word=1)
-    st = ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ana"], word=3).json
+    ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ben"], unit=1)
+    st = ev(kind="correct", item_uid=q2["uid"], player_id=ids["Ana"], unit=3).json
     rights = [x for x in st["events"] if x["kind"] == "correct" and x["item_uid"] == q2["uid"]]
     assert len(rights) == 1 and rights[0]["player_id"] == ids["Ana"] and rights[0]["position"] == 4
     # Q3 (no category): Ben right at word 1
-    ev(kind="correct", item_uid=q3["uid"], player_id=ids["Ben"], word=0)
+    ev(kind="correct", item_uid=q3["uid"], player_id=ids["Ben"], unit=0)
     # a buzz without a word, or for a player from nowhere, is refused
     assert ev(kind="correct", item_uid=q3["uid"], player_id=ids["Ben"]).status_code == 400
-    assert ev(kind="neg", item_uid=q3["uid"], player_id=9999, word=0).status_code == 400
+    assert ev(kind="neg", item_uid=q3["uid"], player_id=9999, unit=0).status_code == 400
 
     players = {p["name"]: p for p in st["players"]}
     assert players["Cy"]["points"] == 10
@@ -172,7 +172,7 @@ def test_full_practice(ctx):
     # undo
     neg_ben = next(x for x in st["events"] if x["kind"] == "neg" and x["player_id"] == ids["Ben"])
     st = post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "remove", "id": neg_ben["id"]}).json
-    ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ben"], word=pre + 1)
+    ev(kind="neg", item_uid=q1["uid"], player_id=ids["Ben"], unit=1)
 
     page = c.get(f"/practice/sessions/{sid}/standings", base_url="https://localhost")
     assert page.status_code == 200
@@ -256,7 +256,7 @@ def test_all_time_page(ctx):
         sid = post(c, tok, "/practice/api/sessions", {"round_id": rid, "name": name, "copy_players": False}).json["id"]
         st = post(c, tok, f"/practice/api/sessions/{sid}/players", {"action": "add", "name": "Livia"}).json
         post(c, tok, f"/practice/api/sessions/{sid}/events", {"action": "add", "kind": "correct", "item_uid": q["uid"],
-                                                               "player_id": st["players"][0]["id"], "word": 2})
+                                                               "player_id": st["players"][0]["id"], "unit": 2})
         sids.append(sid)
     html = c.get("/practice/d/1/standings", base_url="https://localhost").get_data(as_text=True)
     assert "Week 1" in html and "Week 2" in html and "Practice by practice" in html
@@ -469,3 +469,38 @@ def test_pdf_page_footers_are_dropped():
         answers = ["".join(r.t for r in q.tossup.answer)] + ["".join(r.t for r in b.answer) for b in q.bonuses]
         assert answers == [f"ANSWER {q.number}", "REX"], answers
         assert "Novice" not in q.tossup.html
+
+
+
+def test_buzz_points_follow_joins_splits_and_skips(ctx):
+    """Joined words are one buzz point, a split word is several, skipped words and setup are none;
+    the moderator's click names the buzz point and its number is what the standings average."""
+    ab, _ = ctx
+    c = client(ab, 18)
+    tok = token(c)
+    r = c.post("/practice/api/rounds", data={"division": "1", "file": (io.BytesIO(_round_docx()), "r.docx")},
+               content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"},
+               base_url="https://localhost")
+    rid = r.json["id"]
+    op = lambda name, **params: post(c, tok, f"/practice/api/rounds/{rid}/op", {"op": name, "params": params})
+    q = c.get(f"/practice/api/rounds/{rid}", base_url="https://localhost").json["questions"][1]
+    uid = q["uid"]
+    assert [w["text"] for w in q["tossup"]["words"]] == ["What", "Latin", "verb", "means", "to", "love?"]
+    assert q["tossup"]["buzzable"] == 6
+    op("toggle_merge_next", uid=uid, word_index=4)            # "to love?" is one buzz point
+    op("add_split", uid=uid, word_index=1, offset=3)          # "Lat|in" is two
+    rd = op("toggle_mute", uid=uid, word_index=2).json        # "verb" can't be buzzed on
+    q = next(x for x in rd["questions"] if x["uid"] == uid)
+    units = [[(p["html"], p["unit"]) for p in w["pieces"]] for w in q["tossup"]["words"]]
+    assert units == [[("What", 0)], [("Lat", 1), ("in", 2)], [("verb", None)], [("means", 3)], [("to", 4)], [("love?", 4)]], units
+    assert q["tossup"]["buzzable"] == 5
+
+    sid = post(c, tok, "/practice/api/sessions", {"round_id": rid, "copy_players": False}).json["id"]
+    pid = post(c, tok, f"/practice/api/sessions/{sid}/players", {"action": "add", "name": "Ana"}).json["players"][0]["id"]
+    ev = lambda **b: post(c, tok, f"/practice/api/sessions/{sid}/events", dict(action="add", item_uid=uid, player_id=pid, **b))
+    assert ev(kind="correct", unit=5).status_code == 400, "only 5 buzz points"
+    st = ev(kind="correct", unit=4).json
+    e = next(x for x in st["events"] if x["kind"] == "correct")
+    assert (e["position"], e["word"]) == (5, 4)
+    rd = op("reset_units", uid=uid).json
+    assert next(x for x in rd["questions"] if x["uid"] == uid)["tossup"]["buzzable"] == 6

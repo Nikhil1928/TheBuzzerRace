@@ -196,13 +196,16 @@ def _item_view(it, items, idx):
         "bonuses": [{"uid": b.uid, "label": b.label, "html": b.html, "answer": reader.runs_html(b.answer)} for b in it.bonuses],
     }
     if tu is not None:
-        ok = set(stats.buzzable(tu))
+        ws, n = reader.units(tu)
         out["tossup"] = {
             "html": tu.html,
             "answer": reader.runs_html(tu.answer),
             "preamble": tu.preamble,
-            "words": [dict(w, buzzable=k in ok) for k, w in enumerate(reader.words(tu.html))],
-            "buzzable": len(ok),
+            "words": ws,                       # [{br, text, pieces: [{html, unit}]}]
+            "buzzable": n,
+            "mute": sorted(tu.mute or []),
+            "groups": [list(g) for g in (tu.groups or [])],
+            "splits": {k: v for k, v in (tu.splits or {}).items()},
         }
     return out
 
@@ -686,7 +689,7 @@ def api_players(sid):
 def api_event(sid):
     """Record a buzz or bonus help, or take one back.
 
-    {"action": "add", "kind": "correct"|"neg", "item_uid", "player_id", "word"}
+    {"action": "add", "kind": "correct"|"neg", "item_uid", "player_id", "unit": 0-based buzz point}
     {"action": "add", "kind": "bonus", "item_uid", "player_id", "part": bonus uid}
         (toggles that player's help on that bonus; its 5 points are shared by everyone who helped)
     {"action": "remove", "id"}"""
@@ -730,11 +733,16 @@ def api_event(sid):
         else:
             if item.tossup is None:
                 return _err("This question has no toss-up.")
+            # the moderator clicks a buzz point; "unit" is its 0-based number (see reader.units)
+            ws, n = reader.units(item.tossup)
             try:
-                word = int(body.get("word"))
+                unit = int(body.get("unit"))
             except (TypeError, ValueError):
                 return _err("Click the word they buzzed on.")
-            position = stats.buzz_position(item.tossup, word)
+            if not 0 <= unit < n:
+                return _err("That isn't a word players can buzz on.")
+            word = next(k for k, w in enumerate(ws) if any(p["unit"] == unit for p in w["pieces"]))
+            position = unit + 1
             if kind == "correct":
                 # only one person can get a toss-up right: a new correct replaces the old one,
                 # and a player who is now right on it no longer has a neg on it

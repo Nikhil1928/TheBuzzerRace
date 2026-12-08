@@ -106,6 +106,40 @@ def _word_span(text: str, pos: int) -> tuple[int, int]:
     return ws, we
 
 
+_GROUP = re.compile(r"\([^()\[\]{}]*\)|\[[^()\[\]{}]*\]|\{[^()\[\]{}]*\}")
+
+
+def _multiword_single_slash(ans: str):
+    """Position of a single "/" that separates alternatives of more than one word, else None.
+
+    Each bracket group is judged on its own: in "(TO / I) {WIN / CONQUER} and (TO / I) LIVE" every
+    slash separates single words, so it's fine; "OVID / PUBLIUS OVIDIUS NASO" is not. Moderator notes
+    in [square brackets] are skipped."""
+    text = ans
+    while True:                                   # innermost groups first, each blanked out afterwards
+        m = _GROUP.search(text)
+        if not m:
+            break
+        inner = m.group(0)
+        if inner[0] != "[":
+            pos = _check_level(inner[1:-1], m.start() + 1)
+            if pos is not None:
+                return pos
+        text = text[:m.start()] + "\x00" * len(inner) + text[m.end():]
+    return _check_level(text, 0)
+
+
+def _check_level(seg: str, offset: int):
+    """A bracket group joined to a word is part of it ("LEGIŌ(NĒS)" is one word); standing alone it is a
+    word of its own ("(GAIUS) MARIUS" is two)."""
+    if not re.search(r"(?<!/)/(?!/)", seg):
+        return None
+    parts = re.split(r"(?<!/)/(?!/)", seg)
+    if any(len(re.sub("\x00+", "X", p).split()) > 1 for p in parts):
+        return offset + re.search(r"(?<!/)/(?!/)", seg).start()
+    return None
+
+
 def _balanced(s: str) -> bool:
     for a, b in ("()", "[]", "{}"):
         if s.count(a) != s.count(b):
@@ -250,15 +284,12 @@ def _check_block(add, text_runs: list[Run], answer_runs: list[Run],
         add("warn", "answer-brackets",
             "Unbalanced parentheses/brackets/braces in the answerline.", uid,
             target=answer_target)
-    if "//" not in ans and "/" in re.sub(r"\[[^\]]*\]|\{[^}]*\}", "", ans):
-        segs = [s.strip() for s in re.split(r"/", re.sub(r"\{[^}]*\}", "",
-                                                        re.sub(r"\[[^\]]*\]", "", ans)))]
-        if any(" " in s for s in segs):
-            m = re.search(r"/", re.sub(r"\[[^\]]*\]|\{[^}]*\}", " ", ans))
-            span = (m.start(), m.end()) if m else None
+    if "//" not in ans:
+        bad = _multiword_single_slash(ans)
+        if bad is not None:
             add("info", "answer-slash",
                 "A single slash separates multi-word answers; the guide asks for a double slash (//) between multi-word answers.",
-                uid, target=answer_target, span=span)
+                uid, target=answer_target, span=(bad, bad + 1))
     for m in re.finditer(r"\[[^\]]*\]", ans):
         for kw in re.finditer(r"PROMPT|REJECT|BY ASKING", m.group(0)):
             s = m.start() + kw.start()
@@ -328,6 +359,11 @@ def _check_text_common(add, runs: list[Run], text: str, uid: Optional[str],
             target=target, span=(i, i + 2))
     for m in TITLE_RE.finditer(text):
         if m.group(1) in AMBIGUOUS_TITLES:
+            continue
+        # a capitalized word right before it makes it a person's name ("Julius Agricola"), not the book
+        before = re.search(r"([A-Za-zÀ-ž]+)\.?\s+$", text[:m.start()])
+        if before and before.group(1)[0].isupper() and not re.search(r"[.?!:]\s*$", text[:before.start()] or ".") \
+                and before.group(1) not in ("The", "In", "His", "Her", "Their", "Its", "Of", "Book", "Books"):
             continue
         _, ital = _span_flags(runs, m.start(), m.end())
         if not ital:
