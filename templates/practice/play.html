@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ name }} – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=2) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=3) }}">{% endblock %}
 {% block page_class %}page-practice page-play{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -52,6 +52,6 @@
   <div id="play-message" class="message pr-floating-message" role="alert"></div>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', filename='practice/common.js', v=1) }}"></script>
-  <script src="{{ url_for('static', filename='practice/play.js', v=1) }}"></script>
+  <script src="{{ url_for('static', filename='practice/common.js', v=2) }}"></script>
+  <script src="{{ url_for('static', filename='practice/play.js', v=2) }}"></script>
 {% endblock %}

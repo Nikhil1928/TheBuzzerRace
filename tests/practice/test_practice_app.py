@@ -104,7 +104,10 @@ def test_full_practice(ctx):
     rid = r.json["id"]
     r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(b"not a doc"), "x.pdf")},
                content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
-    assert r.status_code == 400 and "docx" in r.json["message"]
+    assert r.status_code == 400 and "PDF" in r.json["message"]
+    r = c.post("/practice/api/rounds", data={"file": (io.BytesIO(b"x"), "x.txt")},
+               content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    assert r.status_code == 400 and ".docx" in r.json["message"]
 
     rd = c.get(f"/practice/api/rounds/{rid}", base_url="https://localhost").json
     assert rd["title"] == "Novice 1" and len(rd["questions"]) == 3
@@ -256,3 +259,57 @@ def test_all_time_page(ctx):
     html = c.get(f"/practice/standings?ids={sids[0]}", base_url="https://localhost").get_data(as_text=True)
     assert "1 of" in html and re.search(r'pr-name">Livia</td>\s*<td class="num">1</td>', html)
     assert client(ab, 5).get("/practice/standings", base_url="https://localhost").status_code == 404
+
+
+
+def _two_round_docx():
+    d = Document()
+    for rnd in ("Novice — Round One", "Novice — Round Two"):
+        d.add_paragraph(rnd)
+        for n, (q, a) in enumerate([("Who was the first king of Rome?", "ROMULUS"), ("What Latin verb means to love?", "AMŌ"),
+                                    ("Which goddess was born from the head of Jupiter?", "MINERVA"), ("What river flows through Rome?", "TIBER")], 1):
+            d.add_paragraph(f"{n}. {q}")
+            p = d.add_paragraph(a)
+            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def test_bulk_upload_splits_and_groups(ctx):
+    ab, db = ctx
+    c = client(ab, 18)
+    tok = token(c)
+    pdf = open(os.path.join(os.path.dirname(__file__), "fixtures", "two_rounds.pdf"), "rb").read()
+    r = c.post("/practice/api/rounds", data={
+        "file": [(io.BytesIO(_two_round_docx()), "Yale Novice.docx"), (io.BytesIO(pdf), "Yale Novice B.pdf"),
+                 (io.BytesIO(_round_docx()), "single.docx"), (io.BytesIO(b"junk"), "broken.pdf")],
+    }, content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    assert r.status_code == 200, r.json
+    got = [(x["title"], x["tournament"], x["questions"]) for x in r.json["rounds"]]
+    assert got == [("Novice — Round One", "Yale Novice", 4), ("Novice — Round Two", "Yale Novice", 4),
+                   ("Novice — Round One", "Yale Novice B", 4), ("Novice — Round Two", "Yale Novice B", 4),
+                   ("Novice Practice Round", "", 3)], got
+    assert len(r.json["errors"]) == 1 and "broken.pdf" in r.json["errors"][0]
+
+    # a typed tournament name groups everything in the upload
+    r = c.post("/practice/api/rounds", data={"file": [(io.BytesIO(_round_docx()), "a.docx"), (io.BytesIO(_round_docx()), "b.docx")],
+                                             "tournament": "Fall League"},
+               content_type="multipart/form-data", headers={"X-CSRFToken": tok, "Referer": "https://localhost/practice"}, base_url="https://localhost")
+    assert [x["tournament"] for x in r.json["rounds"]] == ["Fall League", "Fall League"]
+    rid = r.json["rounds"][0]["id"]
+    assert post(c, tok, f"/practice/api/rounds/{rid}/meta", {"tournament": "Spring"}).status_code == 200
+    ov = c.get("/practice/api/overview", base_url="https://localhost").json
+    assert next(x for x in ov["rounds"] if x["id"] == rid)["tournament"] == "Spring"
+    assert "Spring" in c.get(f"/practice/rounds/{rid}/edit", base_url="https://localhost").get_data(as_text=True)
+
+
+def test_pdf_keeps_formatting_and_answers():
+    from practice.importer import read_rounds
+    pdf = open(os.path.join(os.path.dirname(__file__), "fixtures", "two_rounds.pdf"), "rb").read()
+    rounds = read_rounds(pdf, "two_rounds.pdf")
+    assert [t for t, _ in rounds] == ["Novice — Round One", "Novice — Round Two"]
+    q1 = next(i for i in rounds[0][1].items if i.kind == "question")
+    assert q1.tossup.html == "<b>Who</b> was the first king of Rome?"
+    assert "".join(r.t for r in q1.tossup.answer) == "ROMULUS"
+    assert [b.label for b in q1.bonuses] == ["B1"] and "".join(r.t for r in q1.bonuses[0].answer) == "REX"

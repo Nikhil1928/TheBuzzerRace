@@ -21,7 +21,7 @@ kbd { font-family: inherit; font-size: 0.8em; border: 1px solid var(--line); bor
 
 /* ── Editor ─────────────────────────────── */
 .pr-save-state { color: #fff; font-weight: 700; font-size: 0.95rem; }
-.pr-round-head .field { max-width: 520px; margin-bottom: 12px; }
+
 .pr-help { font-size: 0.92rem; }
 .pr-issues { display: grid; gap: 8px; }
 .pr-issue-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
@@ -146,3 +146,12 @@ kbd { font-family: inherit; font-size: 0.8em; border: 1px solid var(--line); bor
 .pr-by-round th a { color: var(--purple); }
 .pr-th-sub, .pr-cell-sub { font-weight: 400; color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
 .pr-by-round td .pr-pts { font-size: 1rem; }
+
+/* ── Bulk upload, tournaments ───────────── */
+.pr-upload-results { margin: 6px 0 0; padding-left: 20px; }
+.pr-upload-results li { margin: 2px 0; }
+.pr-group-head td { background: var(--purple-tint); border-bottom: 0; padding-top: 10px; }
+.pr-group-body + .pr-group-body .pr-group-head td { border-top: 10px solid #fff; }
+.pr-meta-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; margin-bottom: 12px; }
+.pr-meta-fields .field { margin: 0; }
+@media (max-width: 700px) { .pr-meta-fields { grid-template-columns: 1fr; } }

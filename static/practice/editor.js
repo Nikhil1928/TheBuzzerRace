@@ -189,6 +189,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (v) op('set_title', { title: v }, false);
   });
 
+  $('round-tournament').addEventListener('change', async (e) => {
+    try { await api(`/practice/api/rounds/${rid}/meta`, { tournament: e.target.value }); status('All changes saved'); }
+    catch (err) { say(msg, err.message, 'error'); }
+  });
+
   window.addEventListener('beforeunload', (e) => {
     if (pending || document.activeElement?.isContentEditable) { e.preventDefault(); e.returnValue = ''; }
   });

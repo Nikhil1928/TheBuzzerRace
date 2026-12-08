@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Practice – The Buzzer Race{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=2) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=3) }}">{% endblock %}
 {% block page_class %}page-practice{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -9,19 +9,21 @@
   </div>
 
   <section class="panel">
-    <h2>Upload a round</h2>
-    <p class="muted">A Word (.docx) Certamen round. You can fix anything the reader got wrong before you play it.</p>
+    <h2>Upload rounds</h2>
+    <p class="muted">Word (.docx) or PDF. Choose one round, several files at once, or one file holding a whole tournament: each round gets split out so you can check and play it on its own.</p>
     <form id="upload-form" class="pr-upload">
       <div class="field">
-        <label for="upload-file">Round file</label>
-        <input id="upload-file" name="file" type="file" accept=".docx" class="input" required>
+        <label for="upload-file">Files</label>
+        <input id="upload-file" name="file" type="file" accept=".docx,.pdf" class="input" multiple required>
       </div>
       <div class="field">
-        <label for="upload-title">Name <span class="muted">(optional)</span></label>
-        <input id="upload-title" name="title" type="text" class="input" maxlength="80" placeholder="Uses the file name if left blank">
+        <label for="upload-tournament">Tournament <span class="muted">(optional)</span></label>
+        <input id="upload-tournament" name="tournament" type="text" class="input" maxlength="80" list="tournament-names" placeholder="Groups the rounds, e.g. Yale 2026">
+        <datalist id="tournament-names"></datalist>
       </div>
       <div><button type="submit" class="btn" id="upload-btn">Upload and check</button></div>
     </form>
+    <ul id="upload-results" class="pr-upload-results hidden"></ul>
     <div id="upload-message" class="message" role="status"></div>
   </section>
 
@@ -31,7 +33,6 @@
     <div class="table-wrap">
       <table id="rounds-table" class="hidden">
         <thead><tr><th>Round</th><th>Questions</th><th>To check</th><th>Updated</th><th></th></tr></thead>
-        <tbody></tbody>
       </table>
     </div>
   </section>
@@ -65,6 +66,6 @@
   </dialog>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', filename='practice/common.js', v=1) }}"></script>
-  <script src="{{ url_for('static', filename='practice/index.js', v=1) }}"></script>
+  <script src="{{ url_for('static', filename='practice/common.js', v=2) }}"></script>
+  <script src="{{ url_for('static', filename='practice/index.js', v=2) }}"></script>
 {% endblock %}

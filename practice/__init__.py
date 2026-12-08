@@ -21,9 +21,11 @@ from .packet.lint import lint_packet
 from .packet.models import CATEGORIES, Packet
 from .packet.parser import parse_docx
 from .packet.prelude_html import html_to_runs
+from .importer import ReadError, read_rounds
 
 bp = Blueprint("practice", __name__, url_prefix="/practice")
-MAX_UPLOAD = 15 * 1024 * 1024
+MAX_UPLOAD = 40 * 1024 * 1024        # one upload, all files together
+MAX_FILES = 30
 _hooks = {}
 
 SCHEMA = """
@@ -70,6 +72,9 @@ def init_practice(app, is_admin, get_db):
     db = get_db()
     try:
         db.executescript(SCHEMA)
+        cols = {r[1] for r in db.execute("PRAGMA table_info(practice_rounds)").fetchall()}
+        if "tournament" not in cols:              # added with bulk upload
+            db.execute("ALTER TABLE practice_rounds ADD COLUMN tournament TEXT NOT NULL DEFAULT ''")
         db.commit()
     finally:
         db.close()
@@ -167,6 +172,7 @@ def _round_summary(row, packet):
         "id": row["id"],
         "title": row["title"],
         "filename": row["filename"] or "",
+        "tournament": row["tournament"] if "tournament" in row.keys() else "",
         "questions": len(_questions(packet)),
         "errors": sum(1 for f in findings if f.level == "error"),
         "warnings": sum(1 for f in findings if f.level != "error"),
@@ -188,7 +194,16 @@ def edit_page(rid):
         row, _ = _load_round(db, rid)
     finally:
         db.close()
-    return render_template("practice/editor.html", round_id=rid, title=row["title"])
+    groups = [r[0] for r in db_groups()]
+    return render_template("practice/editor.html", round_id=rid, title=row["title"], tournament=row["tournament"], groups=groups)
+
+
+def db_groups():
+    db = _db()
+    try:
+        return db.execute("SELECT DISTINCT tournament FROM practice_rounds WHERE tournament <> '' ORDER BY tournament").fetchall()
+    finally:
+        db.close()
 
 
 @bp.route("/api/overview")
@@ -196,10 +211,10 @@ def api_overview():
     db = _db()
     try:
         rounds = []
-        for row in db.execute("SELECT * FROM practice_rounds ORDER BY id DESC").fetchall():
+        for row in db.execute("SELECT * FROM practice_rounds ORDER BY id").fetchall():
             rounds.append(_round_summary(row, Packet.model_validate_json(row["content"])))
         sess = [dict(r) for r in db.execute(
-            "SELECT s.id, s.name, s.round_id, s.created_at, r.title AS round_title, "
+            "SELECT s.id, s.name, s.round_id, s.created_at, r.title AS round_title, r.tournament AS tournament, "
             "(SELECT COUNT(*) FROM practice_players p WHERE p.session_id = s.id) AS players "
             "FROM practice_sessions s JOIN practice_rounds r ON r.id = s.round_id ORDER BY s.id DESC").fetchall()]
     finally:
@@ -209,32 +224,72 @@ def api_overview():
 
 @bp.route("/api/rounds", methods=["POST"])
 def api_upload():
+    """One or more .docx / .pdf files. A file holding several rounds becomes several rounds.
+    Form fields: file (repeatable), tournament (optional group name), title (used when only one round results)."""
     if request.content_length and request.content_length > MAX_UPLOAD:
-        return _err("That file is too large (15 MB at most).", 413)
-    f = request.files.get("file")
-    if not f or not f.filename:
-        return _err("Choose a .docx file.")
-    if not f.filename.lower().endswith(".docx"):
-        return _err("Only Word .docx files can be read. In Word or Google Docs, use Save as / Download as .docx.")
-    data = f.read()
-    title = _clean(request.form.get("title")) or _clean(f.filename.rsplit(".", 1)[0])
-    try:
-        packet = parse_docx(data, title_hint=title)
-    except Exception:
-        return _err("That file couldn't be read as a Word document.")
-    if not _questions(packet):
-        return _err("No questions were found. Questions should start with a number like “1.” or “TU 1:”.")
-    packet.title = title
+        return _err("That's too much in one go (40 MB at most). Upload the files in a few batches.", 413)
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        return _err("Choose a .docx or .pdf file.")
+    if len(files) > MAX_FILES:
+        return _err(f"Upload at most {MAX_FILES} files at a time.")
+    tournament = _clean(request.form.get("tournament"))
+    found, errors = [], []
+    for f in files:
+        fname = _clean(f.filename, 200)
+        if not fname.lower().endswith((".docx", ".pdf")):
+            errors.append(f"{fname}: only Word (.docx) and PDF files can be read.")
+            continue
+        try:
+            rounds = read_rounds(f.read(), fname)
+        except ReadError as e:
+            errors.append(f"{fname}: {e}")
+            continue
+        except Exception:
+            errors.append(f"{fname}: couldn't be read.")
+            continue
+        if not rounds:
+            errors.append(f"{fname}: no questions were found. Questions should start with a number like “1.” or “TU 1:”.")
+            continue
+        stem = fname.rsplit(".", 1)[0]
+        for title, packet in rounds:
+            # a file that held a whole tournament is grouped under its name unless one was typed
+            found.append((title, packet, fname, tournament or (stem if len(rounds) > 1 else "")))
+    if len(found) == 1 and _clean(request.form.get("title")):
+        t, p, fn, tg = found[0]
+        p.title = _clean(request.form.get("title"))
+        found[0] = (p.title, p, fn, tg)
+    created = []
     now = _now()
     db = _db()
     try:
-        cur = db.execute("INSERT INTO practice_rounds (title, filename, content, created_at, updated_at) VALUES (?,?,?,?,?)",
-                         (title, _clean(f.filename, 200), packet.model_dump_json(), now, now))
+        for title, packet, fname, group in found:
+            cur = db.execute("INSERT INTO practice_rounds (title, filename, content, tournament, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                             (title, fname, packet.model_dump_json(), group, now, now))
+            created.append({"id": cur.lastrowid, "title": title, "tournament": group, "questions": len(_questions(packet)),
+                            "edit_url": url_for("practice.edit_page", rid=cur.lastrowid)})
         db.commit()
-        rid = cur.lastrowid
     finally:
         db.close()
-    return jsonify({"status": "success", "id": rid, "edit_url": url_for("practice.edit_page", rid=rid)})
+    if not created:
+        return _err(" ".join(errors) or "Nothing could be read.")
+    return jsonify({"status": "success", "rounds": created, "errors": errors,
+                    "id": created[0]["id"], "edit_url": created[0]["edit_url"]})
+
+
+@bp.route("/api/rounds/<int:rid>/meta", methods=["POST"])
+def api_round_meta(rid):
+    """{"tournament": "..."} moves a round into a group (blank takes it out)."""
+    body = _body()
+    db = _db()
+    try:
+        _load_round(db, rid)
+        if "tournament" in body:
+            db.execute("UPDATE practice_rounds SET tournament = ? WHERE id = ?", (_clean(body.get("tournament")), rid))
+        db.commit()
+    finally:
+        db.close()
+    return jsonify({"status": "success"})
 
 
 @bp.route("/api/rounds/<int:rid>")

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Edit {{ title }} – Practice{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=2) }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='practice/practice.css', v=3) }}">{% endblock %}
 {% block page_class %}page-practice{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -15,9 +15,16 @@
 
   <div id="editor" data-round-id="{{ round_id }}">
     <section class="panel pr-round-head">
-      <div class="field">
-        <label for="round-title">Round name</label>
-        <input id="round-title" class="input" maxlength="80">
+      <div class="pr-meta-fields">
+        <div class="field">
+          <label for="round-title">Round name</label>
+          <input id="round-title" class="input" maxlength="80">
+        </div>
+        <div class="field">
+          <label for="round-tournament">Tournament <span class="muted">(optional)</span></label>
+          <input id="round-tournament" class="input" maxlength="80" value="{{ tournament }}" list="tournament-names">
+          <datalist id="tournament-names">{% for g in groups %}<option value="{{ g }}">{% endfor %}</datalist>
+        </div>
       </div>
       <p class="muted pr-help">Click into any question or answer to fix it; it saves when you click away. <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>B</kbd>, <kbd>I</kbd> and <kbd>U</kbd> format the selected words. Give each question a category so the standings can break scores down by subject.</p>
       <div id="issues" class="pr-issues"></div>
@@ -28,6 +35,6 @@
   <div id="editor-message" class="message pr-floating-message" role="alert"></div>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', filename='practice/common.js', v=1) }}"></script>
-  <script src="{{ url_for('static', filename='practice/editor.js', v=1) }}"></script>
+  <script src="{{ url_for('static', filename='practice/common.js', v=2) }}"></script>
+  <script src="{{ url_for('static', filename='practice/editor.js', v=2) }}"></script>
 {% endblock %}
