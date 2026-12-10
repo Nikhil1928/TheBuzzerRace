@@ -14,6 +14,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const q = () => round.questions[cur];
   // 10 -> "10", 2.5 -> "2.5", 1.666 -> "1.67"
   const pts = x => String(Math.round((x || 0) * 100) / 100);
+  // .742 the way NAQT prints celerity
+  const cel = x => (x >= 0.9995 ? '1.000' : x.toFixed(3).replace(/^0/, ''));
   const player = id => st.players.find(p => p.id === id);
   const eventsHere = () => st.events.filter(e => e.item_uid === q().uid);
 
@@ -77,7 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const p = player(e.player_id);
       return el('li', { class: e.kind === 'correct' ? 'is-correct' : 'is-neg' },
         el('strong', {}, p ? p.name : 'Removed player'), e.kind === 'correct' ? ' got it (+10)' : ' negged',
-        e.position ? el('span', { class: 'muted' }, ` at buzz point ${e.position}`) : null, ' ',
+        e.position ? el('span', { class: 'muted' }, ` at buzz point ${e.position}${e.celerity != null ? ` · celerity ${cel(e.celerity)}` : ''}`) : null, ' ',
         el('button', { type: 'button', class: 'link', onclick: () => event({ action: 'remove', id: e.id }) }, 'Undo'));
     })) : null;
 

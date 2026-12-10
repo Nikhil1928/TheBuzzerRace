@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS practice_events (
   word INTEGER,
   position INTEGER,
   part TEXT,
+  celerity REAL,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS practice_events_session ON practice_events (session_id);
@@ -75,6 +76,7 @@ CREATE INDEX IF NOT EXISTS practice_players_session ON practice_players (session
 
 def init_practice(app, is_admin, get_db):
     app.add_template_filter(stats.points_text, "pts")
+    app.add_template_filter(stats.celerity_text, "cel")
     _hooks["is_admin"] = is_admin
     _hooks["db"] = get_db
     db = get_db()
@@ -92,6 +94,9 @@ def init_practice(app, is_admin, get_db):
         ecols = {r[1] for r in db.execute("PRAGMA table_info(practice_events)").fetchall()}
         if "part" not in ecols:                   # which bonus (B1 / B2) a bonus help is for
             db.execute("ALTER TABLE practice_events ADD COLUMN part TEXT")
+        if "celerity" not in ecols:               # share of the toss-up unread at the buzz
+            db.execute("ALTER TABLE practice_events ADD COLUMN celerity REAL")
+        _fill_celerity(db)
         db.commit()
     finally:
         db.close()
@@ -120,6 +125,27 @@ def _place_unassigned(db):
     for r in db.execute("SELECT id, title, tournament FROM practice_rounds WHERE division_id IS NULL").fetchall():
         db.execute("UPDATE practice_rounds SET division_id = ? WHERE id = ?",
                    (_guess_division(divs, r["title"], r["tournament"]) or divs[0]["id"], r["id"]))
+
+
+def _fill_celerity(db):
+    """Work out celerity for buzzes recorded before it was stored, from each round's buzz points."""
+    rows = db.execute(
+        "SELECT e.id, e.item_uid, e.position, r.id AS rid, r.content FROM practice_events e "
+        "JOIN practice_sessions s ON s.id = e.session_id JOIN practice_rounds r ON r.id = s.round_id "
+        "WHERE e.celerity IS NULL AND e.kind IN ('correct', 'neg') AND e.position IS NOT NULL").fetchall()
+    totals = {}
+    for r in rows:
+        if r["rid"] not in totals:
+            try:
+                pk = Packet.model_validate_json(r["content"])
+            except Exception:
+                totals[r["rid"]] = {}
+                continue
+            totals[r["rid"]] = {it.uid: reader.units(it.tossup)[1] for it in pk.items
+                                if it.kind == "question" and it.tossup is not None}
+        cel = stats.celerity(r["position"], totals[r["rid"]].get(r["item_uid"]))
+        if cel is not None:
+            db.execute("UPDATE practice_events SET celerity = ? WHERE id = ?", (cel, r["id"]))
 
 
 def _load_division(db, did):
@@ -452,7 +478,7 @@ def _players(db, sid):
 
 def _events(db, sid):
     return [dict(r) for r in db.execute(
-        "SELECT id, item_uid, player_id, kind, word, position, part FROM practice_events WHERE session_id = ? ORDER BY id",
+        "SELECT id, item_uid, player_id, kind, word, position, part, celerity FROM practice_events WHERE session_id = ? ORDER BY id",
         (sid,)).fetchall()]
 
 
@@ -462,7 +488,8 @@ def _session_state(db, sid, with_round=False):
     players = _players(db, sid)
     events = _events(db, sid)
     table = stats.standings(players, events, packet)
-    totals = {r["id"]: {"points": r["points"], "correct": r["correct"], "negs": r["negs"], "bonus": r["bonus"]} for r in table["players"]}
+    totals = {r["id"]: {"points": r["points"], "correct": r["correct"], "negs": r["negs"], "bonus": r["bonus"],
+                        "celerity": r["celerity"]} for r in table["players"]}
     out = {
         "session": {"id": s["id"], "name": s["name"], "round_id": s["round_id"], "current_uid": s["current_uid"]},
         "players": [dict(p, **totals.get(p["id"], {})) for p in players],
@@ -717,7 +744,7 @@ def api_event(sid):
         if not db.execute("SELECT 1 FROM practice_players WHERE id = ? AND session_id = ?", (pid, sid)).fetchone():
             return _err("Choose a player.")
         same = "SELECT id FROM practice_events WHERE session_id = ? AND item_uid = ? AND player_id = ? AND kind = ?"
-        word = position = None
+        word = position = cel = None
         part = None
         if kind == "bonus":
             part = str(body.get("part") or "")
@@ -743,6 +770,7 @@ def api_event(sid):
                 return _err("That isn't a word players can buzz on.")
             word = next(k for k, w in enumerate(ws) if any(p["unit"] == unit for p in w["pieces"]))
             position = unit + 1
+            cel = stats.celerity(position, n)
             if kind == "correct":
                 # only one person can get a toss-up right: a new correct replaces the old one,
                 # and a player who is now right on it no longer has a neg on it
@@ -752,8 +780,8 @@ def api_event(sid):
             else:
                 db.execute("DELETE FROM practice_events WHERE session_id = ? AND item_uid = ? AND player_id = ? AND kind IN ('neg', 'correct')",
                            (sid, item.uid, pid))
-        db.execute("INSERT INTO practice_events (session_id, item_uid, player_id, kind, word, position, part, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                   (sid, item.uid, pid, kind, word, position, part, _now()))
+        db.execute("INSERT INTO practice_events (session_id, item_uid, player_id, kind, word, position, part, celerity, created_at) "
+                   "VALUES (?,?,?,?,?,?,?,?,?)", (sid, item.uid, pid, kind, word, position, part, cel, _now()))
         db.commit()
         return jsonify(_session_state(db, sid))
     finally:

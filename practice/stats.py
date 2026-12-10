@@ -5,8 +5,9 @@ Rules:
   * a neg is worth 0 but is counted; any number of players can neg the same toss-up
   * each bonus part (B1, B2) is worth 5 (a combined "B1&2" is worth 10), shared equally by everyone
     marked as having helped on it: one helper gets all 5, two get 2.5 each, three get 1.67 each
-  * buzz points count buzzable words only (after the setup, skipping muted words),
-    starting at 1, and the average is taken over correct buzzes
+  * celerity is the share of the toss-up still unread when a player buzzed, as in NAQT's Buzzword:
+    1 - (buzz point - 1) / (buzz points in the toss-up), so 1.000 is a buzz on the first buzz point and
+    close to 0 is one on the last word. It's averaged over correct buzzes, and breaks ties in points.
 
 One practice: `standings(players, events, packet)`.
 Several practices (all-time): `combined(parts)`, where the same player is matched by name.
@@ -27,14 +28,28 @@ def buzz_count(tossup) -> int:
     return units(tossup)[1]
 
 
+def celerity(position: int, total: int):
+    """Share of the toss-up unread at a buzz on buzz point `position` (1-based) of `total`."""
+    if not position or not total:
+        return None
+    return round(max(0.0, min(1.0, 1 - (position - 1) / total)), 4)
+
+
+def celerity_text(x) -> str:
+    """.742 the way NAQT prints it; 1.000 for a first-word buzz; "–" when there's none."""
+    if x is None:
+        return "–"
+    return "1.000" if x >= 0.9995 else f"{x:.3f}".lstrip("0")
+
+
 def _blank():
-    return {"correct": 0, "negs": 0, "bonus": 0, "points": 0, "_bp": []}
+    return {"correct": 0, "negs": 0, "bonus": 0, "points": 0, "_cel": []}
 
 
 def _finish(s):
     s["points"] = round(s["points"], 2)
-    bp = s.pop("_bp")
-    s["avg_buzz"] = round(sum(bp) / len(bp), 1) if bp else None
+    cel = s.pop("_cel")
+    s["celerity"] = round(sum(cel) / len(cel), 4) if cel else None
     return s
 
 
@@ -42,13 +57,13 @@ def bonus_worth(label: str) -> int:
     return 2 * BONUS_POINTS if label == "B1&2" else BONUS_POINTS
 
 
-def _tally(row, kind, cat, position, points):
+def _tally(row, kind, cat, cel, points):
     for target in (row, row["by_category"].setdefault(cat, _blank())):
         target["points"] += points
         if kind == "correct":
             target["correct"] += 1
-            if position:
-                target["_bp"].append(position)
+            if cel is not None:
+                target["_cel"].append(cel)
         elif kind == "neg":
             target["negs"] += 1
         else:
@@ -56,7 +71,8 @@ def _tally(row, kind, cat, position, points):
 
 
 def _order(r):
-    return (-r["points"], -r["correct"], r["negs"], r["name"].lower())
+    """Points, then celerity (as Buzzword breaks ties), then fewer negs."""
+    return (-r["points"], -(r["celerity"] or 0), r["negs"], r["name"].lower())
 
 
 def _categories(used):
@@ -67,14 +83,17 @@ def _categories(used):
 
 
 def _records(players, events, packet):
-    """Each event as (player, kind, category, position, points), skipping questions deleted from the
+    """Each event as (player, kind, category, celerity, points), skipping questions deleted from the
     round and players removed from the practice. A bonus part's points are split among its helpers.
     Bonus help saved without a part (before B1 / B2 were separate) counts for the question's first bonus."""
-    cat_of, worth, first = {}, {}, {}
+    from .reader import units
+    cat_of, worth, first, totals = {}, {}, {}, {}
     for it in packet.items:
         if it.kind != "question":
             continue
         cat_of[it.uid] = it.category or UNCATEGORIZED
+        if it.tossup is not None:
+            totals[it.uid] = units(it.tossup)[1]
         for b in it.bonuses:
             worth[(it.uid, b.uid)] = bonus_worth(b.label)
         first[it.uid] = it.bonuses[0].uid if it.bonuses else None
@@ -100,7 +119,10 @@ def _records(players, events, packet):
             pts = worth[key] / helpers[key]
         else:
             pts = POINTS[e["kind"]]
-        yield p, e["kind"], cat, e.get("position"), pts
+        cel = e.get("celerity")
+        if cel is None and e["kind"] != "bonus":           # saved before celerity was stored
+            cel = celerity(e.get("position"), totals.get(e["item_uid"]))
+        yield p, e["kind"], cat, cel, pts
 
 
 def points_text(x) -> str:
@@ -136,8 +158,8 @@ def standings(players: list[dict], events: list[dict], packet) -> dict:
     """players: [{id, name, team}]; events: [{player_id, item_uid, kind, position}].
 
     Returns {"categories": [...], "players": [row], "teams": [row]} with each row
-    {id, name, team, correct, negs, bonus, points, avg_buzz, by_category: {cat: same fields}},
-    sorted by points, then correct buzzes, then fewest negs."""
+    {id, name, team, correct, negs, bonus, points, celerity, by_category: {cat: same fields}},
+    sorted by points, then celerity, then fewest negs."""
     roster = [(p["id"], p["name"], p.get("team") or "") for p in players]
     records = [(p["id"], p.get("team") or "", kind, cat, pos, pts) for p, kind, cat, pos, pts in _records(players, events, packet)]
     cats, rows, teams = _table(roster, records)

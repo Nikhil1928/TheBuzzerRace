@@ -189,12 +189,14 @@ def test_full_practice(ctx):
     t = stats.standings(pl, evs, packet)
     rows = {r["name"]: r for r in t["players"]}
     assert t["categories"] == ["Language", "History", "No category"]
-    assert (rows["Ana"]["correct"], rows["Ana"]["negs"], rows["Ana"]["points"], rows["Ana"]["avg_buzz"]) == (1, 1, 15, 4.0)
-    assert (rows["Ben"]["correct"], rows["Ben"]["negs"], rows["Ben"]["points"], rows["Ben"]["avg_buzz"]) == (1, 1, 10, 1.0)
-    assert (rows["Cy"]["correct"], rows["Cy"]["negs"], rows["Cy"]["points"], rows["Cy"]["avg_buzz"]) == (1, 0, 10, 3.0)
-    assert rows["Ana"]["by_category"]["History"] == {"correct": 0, "negs": 1, "bonus": 1, "points": 5, "avg_buzz": None}
+    assert (rows["Ana"]["correct"], rows["Ana"]["negs"], rows["Ana"]["points"], rows["Ana"]["celerity"]) == (1, 1, 15, 0.5)
+    assert (rows["Ben"]["correct"], rows["Ben"]["negs"], rows["Ben"]["points"], rows["Ben"]["celerity"]) == (1, 1, 10, 1.0)
+    assert (rows["Cy"]["correct"], rows["Cy"]["negs"], rows["Cy"]["points"], rows["Cy"]["celerity"]) == (1, 0, 10, round(1 - 2 / 7, 4))
+    assert rows["Ana"]["by_category"]["History"] == {"correct": 0, "negs": 1, "bonus": 1, "points": 5, "celerity": None}
     assert rows["Ana"]["by_category"]["Language"]["points"] == 10
-    assert [r["name"] for r in t["players"]] == ["Ana", "Cy", "Ben"], "ties go to fewer negs"
+    # Ana 4th of 6 buzz points on Q2 -> .5; Ben first word of Q3 -> 1.000; Cy 3rd of 7 on Q1 (after the setup) -> .714
+    assert [r["name"] for r in t["players"]] == ["Ana", "Ben", "Cy"], "a tie in points goes to the higher celerity"
+    assert all(e["celerity"] is not None for e in evs if e["kind"] == "correct"), "celerity is stored with each buzz"
     red = t["teams"][0]
     assert red["name"] == "Red" and red["points"] == 25 and red["negs"] == 2 and red["correct"] == 2
 
@@ -233,7 +235,7 @@ def test_all_time_standings():
     rows = {r["name"]: r for r in t["players"]}
     assert set(rows) == {"ana ", "Ben", "Cy"} or set(rows) == {"Ana", "Ben", "Cy"}
     ana = next(r for r in t["players"] if r["name"].strip().lower() == "ana")
-    assert (ana["correct"], ana["negs"], ana["points"], ana["avg_buzz"], ana["practices"]) == (2, 0, 25, 3.0, 2)
+    assert (ana["correct"], ana["negs"], ana["points"], ana["celerity"], ana["practices"]) == (2, 0, 25, 0.5, 2)
     assert ana["by_practice"] == {10: {"points": 10, "correct": 1, "negs": 0, "bonus": 0}, 11: {"points": 15, "correct": 1, "negs": 0, "bonus": 1}}
     assert rows["Ben"]["practices"] == 1 and 11 not in rows["Ben"]["by_practice"]
     assert ana["by_category"]["Mythology"]["correct"] == 2 and ana["by_category"]["History"]["points"] == 5
@@ -504,3 +506,47 @@ def test_buzz_points_follow_joins_splits_and_skips(ctx):
     assert (e["position"], e["word"]) == (5, 4)
     rd = op("reset_units", uid=uid).json
     assert next(x for x in rd["questions"] if x["uid"] == uid)["tossup"]["buzzable"] == 6
+
+
+
+def test_celerity_formula_and_printing():
+    from practice import stats
+    assert stats.celerity(1, 20) == 1.0
+    assert stats.celerity(11, 20) == 0.5
+    assert stats.celerity(20, 20) == 0.05
+    assert stats.celerity(None, 20) is None and stats.celerity(3, 0) is None
+    assert stats.celerity_text(1.0) == "1.000" and stats.celerity_text(0.7425) == ".743" and stats.celerity_text(None) == "–"
+
+
+def test_old_buzzes_get_celerity_filled_in():
+    """Buzzes saved before celerity existed get it from their round's buzz points when the site starts."""
+    import practice
+    from flask import Flask
+    from practice.packet.models import Item, Packet, TossUp
+    tmp = tempfile.mkdtemp()
+    path = os.path.join(tmp, "old.db")
+    pk = Packet(items=[Item(uid="q", kind="question", number=1, tossup=TossUp(html="Listen. Who was the first king?", preamble=1))])
+    con = sqlite3.connect(path)
+    con.executescript("""
+    CREATE TABLE practice_rounds (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, filename TEXT, content TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, tournament TEXT NOT NULL DEFAULT '', division_id INTEGER);
+    CREATE TABLE practice_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, round_id INTEGER NOT NULL, name TEXT NOT NULL,
+      current_uid TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE practice_events (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, item_uid TEXT NOT NULL,
+      player_id INTEGER NOT NULL, kind TEXT NOT NULL, word INTEGER, position INTEGER, part TEXT, created_at TEXT NOT NULL);
+    """)
+    con.execute("INSERT INTO practice_rounds (title, content, created_at, updated_at) VALUES ('R', ?, 'x', 'x')", (pk.model_dump_json(),))
+    con.execute("INSERT INTO practice_sessions (round_id, name, created_at) VALUES (1, 'S', 'x')")
+    for kind, pos in (("correct", 3), ("neg", 1), ("bonus", None)):
+        con.execute("INSERT INTO practice_events (session_id, item_uid, player_id, kind, position, created_at) VALUES (1, 'q', 1, ?, ?, 'x')", (kind, pos))
+    con.commit()
+
+    def get_db():
+        c = sqlite3.connect(path)
+        c.row_factory = sqlite3.Row
+        return c
+
+    practice.init_practice(Flask("t2"), lambda: True, get_db)
+    got = sqlite3.connect(path).execute("SELECT kind, celerity FROM practice_events ORDER BY id").fetchall()
+    # "Who was the first king?" is 5 buzz points after the setup word
+    assert got == [("correct", 0.6), ("neg", 1.0), ("bonus", None)], got
