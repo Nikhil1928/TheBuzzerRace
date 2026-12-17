@@ -180,10 +180,10 @@ def split_optional(answer):
 
 
 # ── Typos (questions that aren't strict) ─────────────────────────────
-# Consonants must always be right; only vowels may slip (a wrong, missing or extra vowel, or two
+# Consonants must always be right, though spellings of the same sound are equal (c/k, f/ph,
+# c/ch/kh, x/ks: Herakles = Heracles); only vowels may slip (a wrong, missing or extra vowel, or two
 # neighbouring letters swapped). Each word of the answer line gets its own allowance by length: none under
-# 5 letters, one for 5-7 letters, two for 8 or more. Language questions are strict by default:
-# no slips at all.
+# 5 letters, one for 5-7 letters, two for 8 or more. Questions marked strict take no slips at all.
 _VOWELS_RE = re.compile(r"([^aeiouy])")
 # Greek and Roman names are different answers, never typos of each other.
 _COUNTERPARTS = [({"heracles", "herakles"}, {"hercules"})]
@@ -217,12 +217,22 @@ def _counterparts(typed, word):
     return any((typed in a and word in b) or (typed in b and word in a) for a, b in _COUNTERPARTS)
 
 
+_SAME_SOUND = [("ph", "f"), ("ch", "c"), ("kh", "c"), ("x", "cs"), ("k", "c")]
+
+
+def same_sound(word):
+    """One spelling for consonants that sound alike: 'herakles' -> 'heracles', 'filippus' = 'philippus'."""
+    for a, b in _SAME_SOUND:
+        word = word.replace(a, b)
+    return word
+
+
 def _word_close(typed, word):
     if typed == word or latin_equal(typed, word):
         return True
     if _counterparts(typed, word):
         return False
-    slips = vowel_slips(typed, word)
+    slips = vowel_slips(same_sound(typed), same_sound(word))
     return slips is not None and slips <= slips_allowed(word)
 
 
@@ -237,7 +247,8 @@ def is_correct(user_answer, correct_answer, strict=False):
     macrons, punctuation and spacing, and Latin consonant i/j and u/v. Everything the player typed
     counts, brackets included, so 'Marius (Gaius)' and 'Marius Gaius' are wrong for '(Gaius) Marius'.
     Order-free answers are written as alternatives: {Otus and Ephialtes // Ephialtes and Otus}.
-    Unless strict (language questions, by default), small vowel slips are forgiven: see vowel_slips."""
+    Unless the question is marked strict, small vowel slips and alike-sounding consonant spellings
+    are forgiven: see vowel_slips and same_sound."""
     user_answer = str(user_answer or "")
     if not user_answer.strip():
         return False
@@ -251,9 +262,9 @@ def is_correct(user_answer, correct_answer, strict=False):
     return not strict and any(_close(typed, c) for c in acceptable)
 
 
-def is_strict(category, strict=None):
-    """A question's typo rule: its own setting if it has one, otherwise strict for language questions."""
-    return bool(strict) if strict is not None else category == "language"
+def is_strict(category=None, strict=None):
+    """A question is strict (no typos) only if it's marked strict; the category doesn't matter."""
+    return bool(strict)
 
 
 def display_answer(answer):

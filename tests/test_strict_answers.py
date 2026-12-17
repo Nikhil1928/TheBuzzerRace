@@ -1,4 +1,4 @@
-"""Typo rule per question: language questions strict by default, set per question when pasting or editing.
+"""Typo rule per question: strict only when marked "strict" when pasting or ticked when editing.
 
 Run: python -m pytest tests/test_strict_answers.py
 """
@@ -11,16 +11,20 @@ from test_edit_questions import env, saved, listing  # noqa: F401  (pytest fixtu
 def test_paste_column_default_and_edit(env):
     ab, db, post, get = env
     w = ab.get_current_week() + 3
-    saved(ab, post, w, ["Translate: amāvit\tHE LOVED\tnovice\tmain\tlanguage",
-                        "Translate: puella\tGIRL\tnovice\tmain\tlanguage\tno",
-                        "Who defeated the Cimbri?\t(GAIUS) MARIUS\tnovice\tmain\thistory",
-                        "Who wrote the Aeneid?\tVERGIL\tnovice\tmain\thistory\tyes"])
+    saved(ab, post, w, ["Translate: amāvit\tHE LOVED\tnovice\tmain\tlanguage\tStrict",
+                        "Translate: puella\tGIRL\tnovice\tmain\tlanguage",
+                        "Who defeated the Cimbri?\t(GAIUS) MARIUS\tnovice\tmain\thistory\t",
+                        "Who wrote the Aeneid?\tVERGIL\tnovice\tmain\thistory\tstrict"])
     qs = {q["answer"]: q for q in listing(get, w, "novice")}
     assert [qs[a]["strict"] for a in ("HE LOVED", "GIRL", "(GAIUS) MARIUS", "VERGIL")] == [True, False, False, True]
     raw = dict(sqlite3.connect(db).execute("SELECT answer, strict FROM questions WHERE week = ?", (w,)).fetchall())
-    assert raw["HE LOVED"] is None and raw["(GAIUS) MARIUS"] is None, "the default is stored as 'follow the category'"
+    assert raw["HE LOVED"] == 1 and raw["GIRL"] is None
 
-    r = post("/admin/questions/save", {"week": w, "text": "Q\tA\tnovice\tmain\tlanguage\tmaybe"})
+    hdr = "question,answer,level,type,category,strict\nQ1,A1,novice,main,history,strict\nQ2,A2,novice,main,history,"
+    saved(ab, post, w + 1, [hdr])
+    assert [q["strict"] for q in listing(get, w + 1, "novice")] == [True, False]
+
+    r = post("/admin/questions/save", {"week": w, "text": "Q\tA\tnovice\tmain\tlanguage\tyes"})
     assert r.status_code == 400 and "strict" in str(r.json)
 
     q = qs["GIRL"]
@@ -35,7 +39,7 @@ def test_paste_column_default_and_edit(env):
 def test_rounds_carry_the_rule_and_grading_uses_it(env):
     ab, db, post, get = env
     w = ab.get_current_week()
-    rows = [f"Translate number {i}\tPUELLA\tadvanced\textra\tlanguage" for i in range(5)]
+    rows = [f"Translate number {i}\tPUELLA\tadvanced\textra\tlanguage\tstrict" for i in range(5)]
     rows += [f"History {i}\t(GAIUS) MARIUS\tadvanced\textra\thistory" for i in range(5)]
     saved(ab, post, w, rows)
     for category, typo, expect in [("language", "puela", False), ("language", "puella", True),

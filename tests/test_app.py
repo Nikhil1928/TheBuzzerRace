@@ -426,17 +426,18 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     from answer_check import is_strict
     loose_ok = [("Gaios Marius", "(Gaius) Marius"), ("Marus", "Marius"), ("Mairus", "Marius"), ("Ceasar", "Caesar"),
                 ("Cicro", "Cicero"), ("Tarquinus", "Tarquinius"), ("Agamemnen", "Agamemnon"), ("Odisseus", "Odysseus"),
-                ("Achillas", "Achilles")]
+                ("Achillas", "Achilles"), ("Herakles", "Heracles"), ("Filippus", "Philippus"), ("Akilles", "Achilles"),
+                ("Ajaks", "Ajax"), ("Kerberos", "Cerberus"), ("Herekles", "Heracles")]
     loose_no = [("Mars", "Marius"), ("Darius", "Marius"), ("Athens", "Athena"), ("Dodo", "Dido"), ("Sula", "Sulla"),
-                ("Agamemmnon", "Agamemnon"), ("Tarkwinius", "Tarquinius"), ("Herakles", "Heracles"), ("Hercules", "Heracles"),
+                ("Agamemmnon", "Agamemnon"), ("Tarkwinius", "Tarquinius"), ("Hercules", "Heracles"), ("Hercules", "Herakles"),
                 ("Heracles", "Hercules"), ("1067", "1066"), ("Marius Gaius", "(Gaius) Marius"), ("Marus Gaius", "(Gaius) Marius")]
     check(all(is_correct(a, b) for a, b in loose_ok), "vowel slips forgiven outside strict questions")
     check(not any(is_correct(a, b) for a, b in loose_no), "consonant slips, short words, order and Greek/Roman swaps never forgiven")
     check(not any(is_correct(a, b, strict=True) for a, b in loose_ok), "strict questions take no slips")
     check(is_correct("amavit", "amāvit", strict=True) and is_correct("iuvenis", "juvenis", strict=True),
           "strict still ignores macrons and i/j, u/v")
-    check(is_strict("language") and not is_strict("history") and not is_strict(None)
-          and not is_strict("language", 0) and is_strict("history", 1), "language strict by default, overridable")
+    check(not is_strict("language") and not is_strict("history") and is_strict("language", 1) and is_strict("history", 1),
+          "strict only when marked")
     check(not is_correct("amare amo", "AMŌ, AMĀRE") and not is_correct("amo", "AMŌ, AMĀRE") and is_correct("amo, amare", "AMŌ, AMĀRE"),
           "principal parts: all of them, in order")
     check(app.permanent_session_lifetime.days == 30, "logins last 30 days")

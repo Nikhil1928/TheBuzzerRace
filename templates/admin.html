@@ -49,7 +49,7 @@
       <li>Write one question per line: <strong>question, answer, level, type, category</strong>. You can type them here, paste rows from a spreadsheet, or choose a CSV file.</li>
       <li><strong>Type</strong>: <code>main</code> (one of the full round's 10), <code>tiebreaker</code> (one of its 5 tiebreakers) or <code>extra</code> (only in a category round). Leave it out and it counts as main.</li>
       <li><strong>Category</strong> (optional for main and tiebreaker): <code>mythology</code>, <code>history</code>, <code>language</code>, or <code>literature</code> for advanced. It also puts the question in that category's quick 5, where a tiebreaker plays as a normal question. Extra questions need one.</li>
-      <li><strong>Typos</strong>: language questions must be spelled exactly; the rest forgive small vowel slips in words of 5+ letters (consonants must always be right). To change that for one question, add a 6th column, <strong>strict</strong>: <code>no</code> lets a language question take vowel slips, <code>yes</code> makes any question exact. Case, punctuation, macrons and i/j, u/v are always ignored.</li>
+      <li><strong>Strict</strong> (optional 6th column): write <code>strict</code> and the answer must be spelled exactly. Leave it blank and small typos are forgiven: vowel slips in words of 5+ letters (1 for 5–7 letters, 2 for 8+) and alike-sounding consonants (c/k, f/ph, c/ch, x/ks); other consonants must be right. Case, punctuation, macrons and i/j, u/v are always ignored.</li>
       <li>Check the week, click <strong>Check</strong>, then <strong>Save</strong>.</li>
     </ol>
 
@@ -98,4 +98,4 @@
     </ul>
   </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=11) }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=12) }}"></script>{% endblock %}

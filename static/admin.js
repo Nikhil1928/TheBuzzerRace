@@ -220,8 +220,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (q.series === 'tiebreaker') li.appendChild(el('span', 'Tiebreaker', 'tag'));
     if (q.series === 'extra') li.appendChild(el('span', 'Category only', 'tag tag-quiet'));
     if (q.category) li.appendChild(el('span', CAT_NAME[q.category] || q.category, 'tag tag-cat'));
-    if (q.strict) li.appendChild(el('span', 'No typos', 'tag tag-quiet'));
-    else if (q.category === 'language') li.appendChild(el('span', 'Typos OK', 'tag tag-quiet'));
+    if (q.strict) li.appendChild(el('span', 'Strict', 'tag tag-quiet'));
     li.appendChild(el('span', q.question));
     li.appendChild(el('div', `Answer: ${q.answer}`, 'answer'));
     const actions = el('div', '', 'q-actions');
@@ -282,15 +281,12 @@ document.addEventListener('DOMContentLoaded', () => {
     week.min = '1';
     week.value = viewing.week;
 
-    // Language questions take no typos unless unticked; others forgive small vowel slips unless ticked.
+    // Strict: exact spelling. Unticked: small vowel slips and alike-sounding consonants are forgiven.
     const strict = el('input');
     strict.type = 'checkbox';
     strict.checked = !!q.strict;
-    let strictTouched = false;
-    strict.addEventListener('change', () => { strictTouched = true; });
-    category.addEventListener('change', () => { if (!strictTouched) strict.checked = category.value === 'language'; });
     const strictField = el('label', '', 'q-check');
-    strictField.append(strict, el('span', ' No typos (exact spelling; macrons and i/j, u/v still ignored)'));
+    strictField.append(strict, el('span', ' Strict: no typos (macrons, case and i/j, u/v still ignored)'));
 
     const grid = el('div', '', 'q-grid');
     grid.append(field('Level', level), field('Type', series), field('Category', category), field('Week', week));

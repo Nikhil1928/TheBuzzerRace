@@ -11,8 +11,8 @@ category  mythology / history / language / literature (myth / hist / lang / lit)
           Optional for main and tiebreaker questions: it also puts the question
           in that category's 5-question round (where a tiebreaker is just a
           normal question). Required for extra. Literature is advanced only.
-strict    Optional. Language questions are strict (no typos) unless this says "no";
-          other questions forgive small vowel slips unless this says "yes".
+strict    Optional. "strict" means the answer must be spelled exactly (no typos); blank means
+          small vowel slips and alike-sounding consonants (c/k, f/ph) are forgiven.
 An optional "week" column overrides the week chosen on the page. Old files in the form
     "question","answer",difficulty,week,series
 also work as they are.
@@ -46,10 +46,9 @@ _HEADER_NAMES = {
     "week": "week",
     "type": "series", "series": "series", "kind": "series",
     "category": "category", "subcategory": "category", "topic": "category",
-    "strict": "strict", "exact": "strict",
+    "strict": "strict",
 }
-_STRICT_VALUES = {"yes": 1, "y": 1, "strict": 1, "true": 1, "1": 1, "exact": 1,
-                  "no": 0, "n": 0, "false": 0, "0": 0, "typos ok": 0, "loose": 0, "lenient": 0}
+_STRICT_VALUES = {"strict": 1, "": None}
 
 
 def _level(value):
@@ -124,8 +123,8 @@ def check_row(rec, label="This question", default_week=None):
     week = int(week_text) if week_text.isdigit() else default_week
     strict_value = rec.get("strict")
     strict_text = "" if strict_value is None else str(strict_value).strip().lower()
-    if isinstance(strict_value, bool):
-        strict_text = "yes" if strict_value else "no"
+    if isinstance(strict_value, bool):           # the viewer's checkbox
+        strict_text = "strict" if strict_value else ""
 
     if not question:
         return None, f"{label}: the question is empty."
@@ -147,11 +146,9 @@ def check_row(rec, label="This question", default_week=None):
         return None, f"{label}: no week given."
     if len(question) > 2000 or len(answer) > 300:
         return None, f"{label}: the question or answer is too long."
-    if strict_text and strict_text not in _STRICT_VALUES:
-        return None, f"{label}: strict '{strict_value}' should be yes or no."
-    strict = _STRICT_VALUES.get(strict_text)
-    if strict is not None and bool(strict) == (category == "language"):
-        strict = None                  # same as the default for its category: follow the category
+    if strict_text not in _STRICT_VALUES:
+        return None, f"{label}: the strict column says '{strict_value}'. Write strict, or leave it blank to allow small typos."
+    strict = _STRICT_VALUES[strict_text]
     return {"question": re.sub(r"\s+", " ", question), "answer": answer, "difficulty": difficulty,
             "week": week, "series": series, "category": category, "strict": strict}, None
 

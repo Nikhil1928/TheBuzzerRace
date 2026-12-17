@@ -232,7 +232,7 @@ def init_db():
         columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
         if "category" not in columns:
             db.execute(f"ALTER TABLE {table} ADD COLUMN category TEXT")
-    # Typo rule per question: NULL follows the category (language strict, the rest forgive vowel slips).
+    # Typo rule per question: 1 = strict (exact spelling); NULL = small typos forgiven.
     if "strict" not in [r[1] for r in db.execute("PRAGMA table_info(questions)")]:
         db.execute("ALTER TABLE questions ADD COLUMN strict INTEGER")
     # Players can report a ruling they think was wrong; the admin accepts or rejects it.
