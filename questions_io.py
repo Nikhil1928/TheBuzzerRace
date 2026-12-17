@@ -1,7 +1,7 @@
 """Reading question lists (pasted from a spreadsheet or a CSV file) and saving them.
 
 Columns, in this order, or in any order with a header row naming them:
-    question | answer | level | type | category
+    question | answer | level | type | category | strict
 level     novice / intermediate / advanced (nov / int / adv also work)
 type      main        in the full round (10 per level)
           tiebreaker  in the full round's tiebreakers (5 per level)
@@ -11,6 +11,8 @@ category  mythology / history / language / literature (myth / hist / lang / lit)
           Optional for main and tiebreaker questions: it also puts the question
           in that category's 5-question round (where a tiebreaker is just a
           normal question). Required for extra. Literature is advanced only.
+strict    Optional. Language questions are strict (no typos) unless this says "no";
+          other questions forgive small vowel slips unless this says "yes".
 An optional "week" column overrides the week chosen on the page. Old files in the form
     "question","answer",difficulty,week,series
 also work as they are.
@@ -44,7 +46,10 @@ _HEADER_NAMES = {
     "week": "week",
     "type": "series", "series": "series", "kind": "series",
     "category": "category", "subcategory": "category", "topic": "category",
+    "strict": "strict", "exact": "strict",
 }
+_STRICT_VALUES = {"yes": 1, "y": 1, "strict": 1, "true": 1, "1": 1, "exact": 1,
+                  "no": 0, "n": 0, "false": 0, "0": 0, "typos ok": 0, "loose": 0, "lenient": 0}
 
 
 def _level(value):
@@ -94,7 +99,7 @@ def parse_questions(text, default_week=None):
         elif len(cells) >= 5 and cells[3].isdigit():   # old format: question, answer, difficulty, week, series
             rec = dict(zip(("question", "answer", "difficulty", "week", "series"), cells[:5]))
         elif len(cells) >= 3:
-            rec = dict(zip(("question", "answer", "difficulty", "series", "category"), cells[:5]))
+            rec = dict(zip(("question", "answer", "difficulty", "series", "category", "strict"), cells[:6]))
         else:
             problems.append(f"Row {line_no}: expected question, answer, level, type, category — found {len(cells)} column(s).")
             continue
@@ -117,6 +122,10 @@ def check_row(rec, label="This question", default_week=None):
     category = _category(category_text) if category_text else None
     week_text = str(rec.get("week") or "").strip()
     week = int(week_text) if week_text.isdigit() else default_week
+    strict_value = rec.get("strict")
+    strict_text = "" if strict_value is None else str(strict_value).strip().lower()
+    if isinstance(strict_value, bool):
+        strict_text = "yes" if strict_value else "no"
 
     if not question:
         return None, f"{label}: the question is empty."
@@ -138,8 +147,13 @@ def check_row(rec, label="This question", default_week=None):
         return None, f"{label}: no week given."
     if len(question) > 2000 or len(answer) > 300:
         return None, f"{label}: the question or answer is too long."
-    return {"question": re.sub(r"\s+", " ", question), "answer": answer,
-            "difficulty": difficulty, "week": week, "series": series, "category": category}, None
+    if strict_text and strict_text not in _STRICT_VALUES:
+        return None, f"{label}: strict '{strict_value}' should be yes or no."
+    strict = _STRICT_VALUES.get(strict_text)
+    if strict is not None and bool(strict) == (category == "language"):
+        strict = None                  # same as the default for its category: follow the category
+    return {"question": re.sub(r"\s+", " ", question), "answer": answer, "difficulty": difficulty,
+            "week": week, "series": series, "category": category, "strict": strict}, None
 
 
 
@@ -234,5 +248,6 @@ def save_questions(conn, rows, replace=False):
             for week, difficulty in summarize(rows):
                 conn.execute("DELETE FROM questions WHERE week = ? AND LOWER(difficulty) = ?", (week, difficulty))
         conn.executemany(
-            "INSERT INTO questions (question, answer, difficulty, week, series, category) VALUES (?, ?, ?, ?, ?, ?)",
-            [(r["question"], r["answer"], r["difficulty"], r["week"], r["series"], r.get("category")) for r in rows])
+            "INSERT INTO questions (question, answer, difficulty, week, series, category, strict) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(r["question"], r["answer"], r["difficulty"], r["week"], r["series"], r.get("category"), r.get("strict"))
+             for r in rows])

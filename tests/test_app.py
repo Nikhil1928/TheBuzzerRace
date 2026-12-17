@@ -411,7 +411,7 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     # Order matters: optional parts count only where the answer line puts them, and whatever the
     # player types counts, brackets included (order-free answers are written as {a and b // b and a}).
     check(all(is_correct(a, "(Gaius) Marius") for a in ["Marius", "Gaius Marius", "(Gaius) Marius"]), "optional first name, in order")
-    check(not any(is_correct(a, "(Gaius) Marius") for a in ["Marius Gaius", "Marius (Gaius)", "Marius (Gaios)", "Marius (blah)", "Gaios Marius"]),
+    check(not any(is_correct(a, "(Gaius) Marius") for a in ["Marius Gaius", "Marius (Gaius)", "Marius (Gaios)", "Marius (blah)"]),
           "no reversed order, no typo or extra words in brackets")
     check(is_correct("Ephialtes and Otus", "{Otus and Ephialtes // Ephialtes and Otus // Aloadae}")
           and not is_correct("Ephialtes and Otus", "Otus and Ephialtes"), "order-free only when written as alternatives")
@@ -422,6 +422,21 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     check(not any(is_correct(a, b) for a, b in [("horse s", "horse(s)"), ("Ovid ius", "Ovid(ius)")]), "joined brackets aren't split off")
     check(is_correct("Tacitus", "{(Publius)/(Gaius)} (Cornelius) Tacitus") and is_correct("Gaius Tacitus", "{(Publius)/(Gaius)} (Cornelius) Tacitus"),
           "an all-bracket alternative may be left out")
+    # Typos: consonants always right; vowel slips by word length (0 under 5, 1 for 5-7, 2 for 8+); language strict.
+    from answer_check import is_strict
+    loose_ok = [("Gaios Marius", "(Gaius) Marius"), ("Marus", "Marius"), ("Mairus", "Marius"), ("Ceasar", "Caesar"),
+                ("Cicro", "Cicero"), ("Tarquinus", "Tarquinius"), ("Agamemnen", "Agamemnon"), ("Odisseus", "Odysseus"),
+                ("Achillas", "Achilles")]
+    loose_no = [("Mars", "Marius"), ("Darius", "Marius"), ("Athens", "Athena"), ("Dodo", "Dido"), ("Sula", "Sulla"),
+                ("Agamemmnon", "Agamemnon"), ("Tarkwinius", "Tarquinius"), ("Herakles", "Heracles"), ("Hercules", "Heracles"),
+                ("Heracles", "Hercules"), ("1067", "1066"), ("Marius Gaius", "(Gaius) Marius"), ("Marus Gaius", "(Gaius) Marius")]
+    check(all(is_correct(a, b) for a, b in loose_ok), "vowel slips forgiven outside strict questions")
+    check(not any(is_correct(a, b) for a, b in loose_no), "consonant slips, short words, order and Greek/Roman swaps never forgiven")
+    check(not any(is_correct(a, b, strict=True) for a, b in loose_ok), "strict questions take no slips")
+    check(is_correct("amavit", "amāvit", strict=True) and is_correct("iuvenis", "juvenis", strict=True),
+          "strict still ignores macrons and i/j, u/v")
+    check(is_strict("language") and not is_strict("history") and not is_strict(None)
+          and not is_strict("language", 0) and is_strict("history", 1), "language strict by default, overridable")
     check(not is_correct("amare amo", "AMŌ, AMĀRE") and not is_correct("amo", "AMŌ, AMĀRE") and is_correct("amo, amare", "AMŌ, AMĀRE"),
           "principal parts: all of them, in order")
     check(app.permanent_session_lifetime.days == 30, "logins last 30 days")

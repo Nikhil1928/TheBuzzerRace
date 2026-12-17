@@ -19,7 +19,7 @@ import os
 import re
 import pytz
 
-from answer_check import is_correct, display_answer
+from answer_check import is_correct, is_strict, display_answer
 from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine, check_row,
                           CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings,
                           FULL_MAIN, FULL_TIEBREAKERS, CATEGORY_SIZE)
@@ -232,6 +232,9 @@ def init_db():
         columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
         if "category" not in columns:
             db.execute(f"ALTER TABLE {table} ADD COLUMN category TEXT")
+    # Typo rule per question: NULL follows the category (language strict, the rest forgive vowel slips).
+    if "strict" not in [r[1] for r in db.execute("PRAGMA table_info(questions)")]:
+        db.execute("ALTER TABLE questions ADD COLUMN strict INTEGER")
     # Players can report a ruling they think was wrong; the admin accepts or rejects it.
     db.execute("""
         CREATE TABLE IF NOT EXISTS reports (
@@ -612,14 +615,16 @@ def game_start():
             return jsonify({"status": "error", "message": "No questions for this round this week yet"}), 404
 
         if category is None:
-            rows = db.execute("SELECT question, answer, series FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+            rows = db.execute("SELECT question, answer, series, category, strict FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
                               "AND series IN ('main', 'tiebreaker')", (week, difficulty)).fetchall()
         else:
-            rows = db.execute("SELECT question, answer, 'main' AS series FROM questions WHERE week = ? "
+            rows = db.execute("SELECT question, answer, 'main' AS series, category, strict FROM questions WHERE week = ? "
                               "AND LOWER(difficulty) = ? AND category = ?",
                               (week, difficulty, category)).fetchall()
-        main = [{"q": r["question"], "a": r["answer"], "tb": False} for r in rows if r["series"] == "main"]
-        tbs = [{"q": r["question"], "a": r["answer"], "tb": True} for r in rows if r["series"] == "tiebreaker"]
+        main = [{"q": r["question"], "a": r["answer"], "tb": False, "s": is_strict(r["category"], r["strict"])}
+                for r in rows if r["series"] == "main"]
+        tbs = [{"q": r["question"], "a": r["answer"], "tb": True, "s": is_strict(r["category"], r["strict"])}
+               for r in rows if r["series"] == "tiebreaker"]
         random.shuffle(main)
         random.shuffle(tbs)
         # A round is always its set size; if extra questions were loaded by mistake, play a random set.
@@ -724,7 +729,7 @@ def game_answer():
             return jsonify({"status": "success", "late": True, "correct": False, "points": 0,
                             "score": score, "correct_answer": display_answer(q["a"])})
 
-        correct = is_correct(answer, q["a"])
+        correct = is_correct(answer, q["a"], strict=q.get("s", False))
         points = 0.0
         if correct:
             points = points_for(q, game["buzz_index"])
@@ -1176,11 +1181,12 @@ def admin_list():
     week = request.args.get("week", type=int)
     difficulty = (request.args.get("difficulty") or "").lower()
     db = get_db_connection()
-    rows = db.execute("SELECT rowid AS id, question, answer, series, category FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+    rows = db.execute("SELECT rowid AS id, question, answer, series, category, strict FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
                       "ORDER BY CASE series WHEN 'main' THEN 0 WHEN 'tiebreaker' THEN 1 ELSE 2 END, category, rowid",
                       (week, difficulty)).fetchall()
     db.close()
-    return jsonify({"status": "success", "questions": [dict(r) for r in rows]})
+    return jsonify({"status": "success", "questions": [{**dict(r), "strict": is_strict(r["category"], r["strict"])}
+                                                       for r in rows]})
 
 
 @app.route("/admin/questions/delete", methods=["POST"])
@@ -1216,7 +1222,7 @@ def admin_update_question():
         qid = int(data.get("id"))
     except (TypeError, ValueError):
         return jsonify({"status": "error", "message": "Unknown question"}), 400
-    row, problem = check_row({k: data.get(k) for k in ("question", "answer", "difficulty", "series", "category", "week")},
+    row, problem = check_row({k: data.get(k) for k in ("question", "answer", "difficulty", "series", "category", "week", "strict")},
                              "This question")
     if problem:
         return jsonify({"status": "error", "message": problem}), 400
@@ -1225,9 +1231,9 @@ def admin_update_question():
         old = db.execute("SELECT week, LOWER(difficulty) AS difficulty FROM questions WHERE rowid = ?", (qid,)).fetchone()
         if not old:
             return jsonify({"status": "error", "message": "That question isn't saved any more. Reload the page."}), 404
-        db.execute("UPDATE questions SET question = ?, answer = ?, difficulty = ?, week = ?, series = ?, category = ? "
-                   "WHERE rowid = ?", (row["question"], row["answer"], row["difficulty"], row["week"], row["series"],
-                                       row["category"], qid))
+        db.execute("UPDATE questions SET question = ?, answer = ?, difficulty = ?, week = ?, series = ?, category = ?, "
+                   "strict = ? WHERE rowid = ?", (row["question"], row["answer"], row["difficulty"], row["week"],
+                                                  row["series"], row["category"], row["strict"], qid))
         db.commit()
         counts = week_counts(db)
         try:                         # moving a question in can finish a level of this week

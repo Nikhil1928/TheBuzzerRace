@@ -637,6 +637,7 @@ button.link.danger { color: var(--bad); }
 .viewer .q-field { display: block; margin-bottom: 8px; }
 .viewer .q-label { display: block; font-weight: 700; font-size: 0.85rem; margin-bottom: 3px; }
 .viewer .q-field textarea { width: 100%; resize: vertical; font: inherit; }
+.viewer .q-check { display: block; margin: 4px 0 8px; font-size: 0.95em; }
 .viewer .q-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .viewer .q-grid .input { padding: 7px 9px; }
 @media (max-width: 700px) { .viewer .q-grid { grid-template-columns: 1fr 1fr; } }

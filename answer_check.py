@@ -179,12 +179,65 @@ def split_optional(answer):
     return answer, None
 
 
-def is_correct(user_answer, correct_answer):
+# ── Typos (questions that aren't strict) ─────────────────────────────
+# Consonants must always be right; only vowels may slip (a wrong, missing or extra vowel, or two
+# neighbouring letters swapped). Each word of the answer line gets its own allowance by length: none under
+# 5 letters, one for 5-7 letters, two for 8 or more. Language questions are strict by default:
+# no slips at all.
+_VOWELS_RE = re.compile(r"([^aeiouy])")
+# Greek and Roman names are different answers, never typos of each other.
+_COUNTERPARTS = [({"heracles", "herakles"}, {"hercules"})]
+
+
+def _osa(a, b):
+    """Letters wrong, missing or extra, with two neighbours swapped counting once."""
+    d = [[i + j if not i * j else 0 for j in range(len(b) + 1)] for i in range(len(a) + 1)]
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[-1][-1]
+
+
+def vowel_slips(typed, word):
+    """How many slips turn `typed` into `word`, or None if the consonants aren't the same ones in
+    the same order. With the consonants right, a slip is a vowel wrong, missing or extra, or two
+    neighbouring letters swapped ('Mairus' for Marius)."""
+    if _VOWELS_RE.split(typed)[1::2] != _VOWELS_RE.split(word)[1::2]:
+        return None
+    return _osa(typed, word)
+
+
+def slips_allowed(word):
+    return 0 if len(word) < 5 else 1 if len(word) < 8 else 2
+
+
+def _counterparts(typed, word):
+    return any((typed in a and word in b) or (typed in b and word in a) for a, b in _COUNTERPARTS)
+
+
+def _word_close(typed, word):
+    if typed == word or latin_equal(typed, word):
+        return True
+    if _counterparts(typed, word):
+        return False
+    slips = vowel_slips(typed, word)
+    return slips is not None and slips <= slips_allowed(word)
+
+
+def _close(answer, candidate):
+    a, c = answer.split(" "), candidate.split(" ")
+    return len(a) == len(c) and all(_word_close(x, y) for x, y in zip(a, c))
+
+
+def is_correct(user_answer, correct_answer, strict=False):
     """Right if the player's answer is one of the answer line's readings: in the order written,
     optional (bracketed) parts left out or kept, {a/b} alternatives, ignoring case, accents and
-    macrons, punctuation and spacing, and Latin consonant i/j and u/v. No typos: everything the
-    player typed counts, brackets included, so 'Marius (Gaius)' and 'Marius Gaius' are wrong for
-    '(Gaius) Marius'. Order-free answers are written as alternatives: {Otus and Ephialtes // Ephialtes and Otus}."""
+    macrons, punctuation and spacing, and Latin consonant i/j and u/v. Everything the player typed
+    counts, brackets included, so 'Marius (Gaius)' and 'Marius Gaius' are wrong for '(Gaius) Marius'.
+    Order-free answers are written as alternatives: {Otus and Ephialtes // Ephialtes and Otus}.
+    Unless strict (language questions, by default), small vowel slips are forgiven: see vowel_slips."""
     user_answer = str(user_answer or "")
     if not user_answer.strip():
         return False
@@ -192,7 +245,15 @@ def is_correct(user_answer, correct_answer):
     acceptable = expand_optional(answer)
     if not acceptable:
         return False
-    return _matches(normalize(user_answer), acceptable)
+    typed = normalize(user_answer)
+    if _matches(typed, acceptable):
+        return True
+    return not strict and any(_close(typed, c) for c in acceptable)
+
+
+def is_strict(category, strict=None):
+    """A question's typo rule: its own setting if it has one, otherwise strict for language questions."""
+    return bool(strict) if strict is not None else category == "language"
 
 
 def display_answer(answer):
