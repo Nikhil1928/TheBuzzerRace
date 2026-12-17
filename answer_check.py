@@ -134,22 +134,34 @@ def permutations(token_groups):
 _PIECE = re.compile(r"\{([^}]+)\}|\(([^()]*)\)|([^\s(){}]+)")
 
 
-def expand_optional(text):
-    """Every way to read an answer line where each bracketed part may be left out,
-    keeping word order: '(Gaius) (Marcius) Coriolanus' -> 'coriolanus',
-    'gaius coriolanus', 'marcius coriolanus', 'gaius marcius coriolanus'.
-    Brace groups {a/b} still give alternatives. Never returns an empty reading."""
-    results = [[]]
-    for group, optional, word in _PIECE.findall(str(text or "")):
+def _readings(text):
+    """All readings of a piece of answer line, the empty reading included."""
+    results = [""]
+    text = str(text or "")
+    prev_end = None
+    for m in _PIECE.finditer(text):
+        group, optional, word = m.groups()
+        glue = "" if prev_end == m.start() else " "      # no space between them in the answer line
+        prev_end = m.end()
         if group:
             options = group.split("//") if "//" in group else group.split("/")
-            choices = [re.sub(r"^\((.*?)\)$", r"\1", o.strip()).strip() for o in options]
+            choices = sorted({c for o in options for c in _readings(o.strip())})
         elif word:
             choices = [word]
         else:
-            choices = (permutations(parse_answerline(optional)) if optional.strip() else []) + [""]
-        results = [r + [c] for r in results for c in choices][:MAX_PERMUTATIONS + 1]
-    readings = {normalize(" ".join(x for x in r if x)) for r in results}
+            choices = sorted(_readings(optional) | {""})
+        results = [r + (glue + c if c else "") for r in results for c in choices][:MAX_PERMUTATIONS + 1]
+    return {r.strip() for r in results}
+
+
+def expand_optional(text):
+    """Every way to read an answer line where each bracketed part may be left out, keeping the
+    order it's written in: '(Gaius) (Marcius) Coriolanus' -> 'coriolanus', 'gaius coriolanus',
+    'marcius coriolanus', 'gaius marcius coriolanus'. A bracket joined to a word belongs to it:
+    'Ovid(ius)' -> 'ovid', 'ovidius'. Brace groups {a/b} give alternatives, and an alternative
+    that is all in brackets may be left out: '{(Publius)/(Gaius)} Tacitus' -> 'tacitus' too.
+    Never returns an empty reading."""
+    readings = {normalize(r) for r in _readings(text)}
     readings.discard("")
     return readings
 
@@ -168,25 +180,19 @@ def split_optional(answer):
 
 
 def is_correct(user_answer, correct_answer):
+    """Right if the player's answer is one of the answer line's readings: in the order written,
+    optional (bracketed) parts left out or kept, {a/b} alternatives, ignoring case, accents and
+    macrons, punctuation and spacing, and Latin consonant i/j and u/v. No typos: everything the
+    player typed counts, brackets included, so 'Marius (Gaius)' and 'Marius Gaius' are wrong for
+    '(Gaius) Marius'. Order-free answers are written as alternatives: {Otus and Ephialtes // Ephialtes and Otus}."""
     user_answer = str(user_answer or "")
     if not user_answer.strip():
         return False
-    req, opt = split_optional(correct_answer)
-    base = req or opt or correct_answer
-    required_perms = [normalize(p) for p in permutations(parse_answerline(base))]
-    acceptable = set(required_perms)
-    if req and opt:
-        acceptable.update(normalize(p) for p in permutations(parse_answerline(f"{req} {opt}")))
-    if "(" in str(correct_answer):
-        # Any bracketed part, anywhere, may be left out (in the order written).
-        acceptable.update(expand_optional(correct_answer))
-
-    user_req, user_opt = split_optional(user_answer)
-    if _matches(normalize(user_req or user_answer), acceptable):
-        return True
-    if user_opt and opt:
-        return _matches(normalize(user_req), required_perms) and words_equiv(normalize(user_opt), normalize(opt))
-    return False
+    answer = re.sub(r"""^["'](.*)["']$""", r"\1", str(correct_answer or "").strip())
+    acceptable = expand_optional(answer)
+    if not acceptable:
+        return False
+    return _matches(normalize(user_answer), acceptable)
 
 
 def display_answer(answer):

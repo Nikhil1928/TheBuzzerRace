@@ -408,6 +408,22 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     ij_uv_diff = [("adjmo", "adimo"), ("audjo", "audio"), ("volvit", "voluit"), ("tenvis", "tenuis"), ("fvit", "fuit"),
                   ("jter", "iter"), ("adjit", "adiit"), ("qvis", "quis"), ("lingva", "lingua"), ("Javenalis", "Iuuenalis")]
     check(not any(is_correct(a, b) or is_correct(b, a) for a, b in ij_uv_diff), "vowel i/u never match j/v (adimo is not adjmo)")
+    # Order matters: optional parts count only where the answer line puts them, and whatever the
+    # player types counts, brackets included (order-free answers are written as {a and b // b and a}).
+    check(all(is_correct(a, "(Gaius) Marius") for a in ["Marius", "Gaius Marius", "(Gaius) Marius"]), "optional first name, in order")
+    check(not any(is_correct(a, "(Gaius) Marius") for a in ["Marius Gaius", "Marius (Gaius)", "Marius (Gaios)", "Marius (blah)", "Gaios Marius"]),
+          "no reversed order, no typo or extra words in brackets")
+    check(is_correct("Ephialtes and Otus", "{Otus and Ephialtes // Ephialtes and Otus // Aloadae}")
+          and not is_correct("Ephialtes and Otus", "Otus and Ephialtes"), "order-free only when written as alternatives")
+    # A bracket joined to a word belongs to it
+    check(all(is_correct(a, b) for a, b in [("horses", "horse(s)"), ("horse", "horse(s)"), ("Ovidius", "(Publius) Ovid(ius) (Naso)"),
+                                             ("Publius Ovidius Naso", "(Publius) Ovid(ius) (Naso)"), ("Tarquinius Priscus", '"Tarquin(ius) Priscus"'),
+                                             ("Lentulus", "Le(a)ntulus"), ("Leantulus", "Le(a)ntulus")]), "joined brackets: horse(s) accepts horses")
+    check(not any(is_correct(a, b) for a, b in [("horse s", "horse(s)"), ("Ovid ius", "Ovid(ius)")]), "joined brackets aren't split off")
+    check(is_correct("Tacitus", "{(Publius)/(Gaius)} (Cornelius) Tacitus") and is_correct("Gaius Tacitus", "{(Publius)/(Gaius)} (Cornelius) Tacitus"),
+          "an all-bracket alternative may be left out")
+    check(not is_correct("amare amo", "AMŌ, AMĀRE") and not is_correct("amo", "AMŌ, AMĀRE") and is_correct("amo, amare", "AMŌ, AMĀRE"),
+          "principal parts: all of them, in order")
     check(app.permanent_session_lifetime.days == 30, "logins last 30 days")
     # nightly backup
     import subprocess, tempfile, glob
