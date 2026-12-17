@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Weekly emails – The Buzzer Race{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
+{% block content %}
+  <h1 class="title-on-blue">Weekly emails</h1>
+  <section class="panel">
+    {% if state == "bad" %}
+      <p>This link doesn't work. It may have been copied only partly; try the link in your latest email again.</p>
+    {% elif state == "ask" %}
+      <p>Salve {{ user.username }}. You get an email when each week's {{ user.level }} questions are up.</p>
+      <form method="post" class="form">
+        <input type="hidden" name="action" value="unsubscribe">
+        <button type="submit" class="btn btn-block">Stop these emails</button>
+      </form>
+    {% elif state == "off" %}
+      <p class="message ok">You won't get emails about new questions any more{% if user %}, {{ user.username }}{% endif %}. You can still play every week as usual.</p>
+      <form method="post" class="form">
+        <input type="hidden" name="action" value="resubscribe">
+        <button type="submit" class="btn btn-quiet btn-block">Changed your mind? Get the emails again</button>
+      </form>
+    {% elif state == "on" %}
+      <p class="message ok">You're back on the list, {{ user.username }}: you'll get an email when each week's {{ user.level }} questions are up.</p>
+    {% endif %}
+    <div class="form-links">
+      <a href="{{ url_for('landing') }}">The Buzzer Race home</a>
+    </div>
+  </section>
+{% endblock %}

@@ -347,7 +347,13 @@ document.addEventListener('DOMContentLoaded', () => {
         (data.problems || []).forEach(p => problemsList.appendChild(el('li', p)));
         return;
       }
-      setMessage(`✅ Saved ${data.saved} questions.`, 'ok');
+      // A level of this week that's now complete emails its players straight away.
+      const sentNote = (data.announced || []).map(a => {
+        const lvl = a.difficulty.charAt(0).toUpperCase() + a.difficulty.slice(1);
+        return ` 📣 Emailed ${a.sent} ${lvl} player${a.sent === 1 ? '' : 's'} that week ${a.week} is up` +
+          (a.failed ? ` (${a.failed} couldn't be sent)` : '') + '.';
+      }).join('');
+      setMessage(`✅ Saved ${data.saved} questions.${sentNote}`, 'ok');
       // Stays on screen until the next Check, so it's clear what each level still needs.
       saveSummary.innerHTML = '';
       (data.levels || []).forEach(l => {

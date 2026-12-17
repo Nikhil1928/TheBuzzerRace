@@ -20,6 +20,7 @@ import appbackend as ab
 app = ab.app
 app.config.update(TESTING=True, WTF_CSRF_ENABLED=True, SESSION_COOKIE_SECURE=False, RATELIMIT_ENABLED=False)
 ab.limiter.enabled = False
+ab.app.extensions["mail"].suppress = True   # level emails go through mail.connect(); never reach a real server
 W = ab.get_current_week()
 for i in range(10):
     con.execute("INSERT INTO questions (question, answer, difficulty, week, series) VALUES (?,?,?,?,?)", (f"Question {i} words here", "Answer", "novice", W, "main"))

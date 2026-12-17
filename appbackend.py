@@ -257,6 +257,20 @@ def init_db():
         db.execute("ALTER TABLE users ADD COLUMN admin_alerted INTEGER NOT NULL DEFAULT 0")
     if "email_error" not in user_columns:
         db.execute("ALTER TABLE users ADD COLUMN email_error TEXT")
+    # "Your level's questions are up" emails: players can turn them off (1 = on).
+    if "level_emails" not in user_columns:
+        db.execute("ALTER TABLE users ADD COLUMN level_emails INTEGER NOT NULL DEFAULT 1")
+    # One row per week and level once its players have been emailed, so it's announced only once.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS level_announcements (
+            week INTEGER NOT NULL,
+            difficulty TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            sent INTEGER NOT NULL DEFAULT 0,
+            failed INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (week, difficulty)
+        )
+    """)
     db.commit()
     db.close()
 
@@ -333,6 +347,104 @@ def available_difficulties(db, week):
         if (series.get("main", 0) >= FULL_MAIN and series.get("tiebreaker", 0) >= FULL_TIEBREAKERS) or cats:
             out.append(d)
     return out
+
+
+# ─────────────────────────────
+# 📣 "This week's questions are up" emails
+# ─────────────────────────────
+# A level's players are emailed once per week, when that level is ready (everything the admin
+# page lists for it is loaded: shortfalls() is empty). Questions loaded ahead of time are announced
+# at ANNOUNCE_TIME Eastern on the Monday the week starts (the hourly task notify_levels.py does this);
+# a level finished during its week is announced as soon as the admin saves the last of it.
+# Only players registered at that level hear about it, and anyone can unsubscribe.
+ET = pytz.timezone("America/New_York")
+ANNOUNCE_TIME = (6, 15)          # by 6:28 a.m. Eastern; the hourly task runs at :15 past
+SITE_URL = os.environ.get("SITE_URL", "https://www.thebuzzerrace.com").rstrip("/")
+LEVEL_OF_DIFFICULTY = {d: d.capitalize() for d in DIFFICULTIES}
+
+
+def announce_from(week):
+    """The moment (Eastern) a week's announcements may go out: ANNOUNCE_TIME on its first day."""
+    return ET.localize(datetime.combine(week_start(week), datetime.min.time()).replace(
+        hour=ANNOUNCE_TIME[0], minute=ANNOUNCE_TIME[1]))
+
+
+def level_ready(counts, difficulty):
+    return counts is not None and counts.get("total", 0) > 0 and not shortfalls(counts, difficulty)
+
+
+def unsubscribe_url(user_id):
+    token = serializer.dumps(user_id, salt="level-emails")
+    return f"{SITE_URL}/emails/unsubscribe/{token}"
+
+
+def level_email(user, week, difficulty):
+    level = LEVEL_OF_DIFFICULTY[difficulty]
+    start = week_start(week)
+    unsub = unsubscribe_url(user["id"])
+    msg = Message(f"Week {week} {level} questions are up", recipients=[user["email"]])
+    msg.body = (
+        f"Salve {user['username']},\n\n"
+        f"This week's {level} questions are ready on The Buzzer Race "
+        f"(week {week}, starting {start:%A, %B} {start.day}).\n\n"
+        f"Play here: {SITE_URL}/game\n\n"
+        f"You're getting this because you play The Buzzer Race at the {level} level.\n"
+        f"Don't want these emails? Unsubscribe here: {unsub}\n\n"
+        f"TBR"
+    )
+    # Lets Gmail, Outlook and Apple Mail show their own one-click "Unsubscribe" button.
+    msg.extra_headers = {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
+    return msg
+
+
+def announce_ready_levels(db, now=None, only=None):
+    """Email every level of the current week that is ready and not yet announced.
+    `only` limits it to some levels (the ones just saved). Returns [{difficulty, week, sent, failed}].
+    Before announce_from(week) nothing goes out: the hourly task sends those at ANNOUNCE_TIME."""
+    now = now or datetime.now(ET)
+    week = max(1, ((now.astimezone(CST) - START_DATE).days // 7) + 1)
+    if now < announce_from(week):
+        return []
+    counts = week_counts(db)
+    done = []
+    for d in DIFFICULTIES:
+        if only is not None and d not in only:
+            continue
+        if not level_ready(counts.get((week, d)), d):
+            continue
+        # Claim the announcement first, so two saves (or a save and the hourly task) can't both send it.
+        cur = db.execute("INSERT OR IGNORE INTO level_announcements (week, difficulty, started_at) VALUES (?, ?, ?)",
+                         (week, d, utc_now_text()))
+        db.commit()
+        if cur.rowcount == 0:
+            continue
+        players = db.execute("SELECT id, username, email FROM users WHERE level = ? AND email_verified = 1 "
+                             "AND level_emails = 1 AND email IS NOT NULL AND email <> ''",
+                             (LEVEL_OF_DIFFICULTY[d],)).fetchall()
+        sent = failed = 0
+        try:
+            with app.app_context():
+                with mail.connect() as conn:          # one connection for the whole level
+                    for u in players:
+                        try:
+                            conn.send(level_email(u, week, d))
+                            sent += 1
+                        except Exception as e:
+                            failed += 1
+                            log(f"Week {week} {d} email to {u['email']} failed: {e!r}")
+        except Exception as e:                        # couldn't reach the mail server at all
+            log(f"Week {week} {d} emails: couldn't connect to the mail server: {e!r}")
+            failed = len(players) - sent
+        if players and sent == 0:
+            # nothing went out: release the claim so the hourly task tries again
+            db.execute("DELETE FROM level_announcements WHERE week = ? AND difficulty = ?", (week, d))
+        else:
+            db.execute("UPDATE level_announcements SET sent = ?, failed = ? WHERE week = ? AND difficulty = ?",
+                       (sent, failed, week, d))
+        db.commit()
+        log(f"Week {week} {d} is up: emailed {sent} player(s), {failed} failed")
+        done.append({"week": week, "difficulty": d, "sent": sent, "failed": failed})
+    return done
 
 
 init_db()
@@ -1042,12 +1154,18 @@ def admin_save():
     try:
         save_questions(db, rows, replace=bool(data.get("replace")))
         counts = week_counts(db)
+        # Finishing a level of the current week emails its players right away.
+        try:
+            announced = announce_ready_levels(db, only={d for (_, d) in summarize(rows)})
+        except Exception as e:                       # never let email trouble undo a save
+            log(f"Level emails after save failed: {e!r}")
+            announced = []
     finally:
         db.close()
     log(f"Admin {session.get('username')} saved {len(rows)} questions")
     levels = [dict(level_status(counts.get((w, d), empty_counts()), d), week=w, difficulty=d)
               for (w, d) in sorted(summarize(rows))]
-    return jsonify({"status": "success", "saved": len(rows), "levels": levels})
+    return jsonify({"status": "success", "saved": len(rows), "levels": levels, "announced": announced})
 
 
 @app.route("/admin/questions/list")
@@ -1084,6 +1202,45 @@ def admin_delete():
     db.close()
     log(f"Admin {session.get('username')} deleted week {week} {difficulty} ({cur.rowcount} questions)")
     return jsonify({"status": "success", "deleted": cur.rowcount})
+
+
+# ─────────────────────────────
+# ✉️ Unsubscribing from the weekly emails (link in every email; no login needed)
+# ─────────────────────────────
+def _user_from_unsub_token(token):
+    try:
+        user_id = serializer.loads(token, salt="level-emails")
+    except (BadSignature, SignatureExpired):
+        return None
+    db = get_db_connection()
+    try:
+        return db.execute("SELECT id, username, level, level_emails FROM users WHERE id = ?", (user_id,)).fetchone()
+    finally:
+        db.close()
+
+
+@app.route("/emails/unsubscribe/<token>", methods=["GET", "POST"])
+@csrf.exempt          # the signed token is the proof; mail apps' one-click unsubscribe posts here without a form
+@limiter.limit("30 per minute")
+def emails_unsubscribe(token):
+    """GET asks first (school email filters open links on their own); POST does it.
+    action=resubscribe turns the emails back on."""
+    user = _user_from_unsub_token(token)
+    if user is None:
+        return render_template("unsubscribe.html", state="bad", page="unsubscribe"), 404
+    if request.method == "POST":
+        on = 1 if request.form.get("action") == "resubscribe" else 0
+        db = get_db_connection()
+        try:
+            db.execute("UPDATE users SET level_emails = ? WHERE id = ?", (on, user["id"]))
+            db.commit()
+        finally:
+            db.close()
+        log(f"{user['username']} {'re' if on else 'un'}subscribed from level emails")
+        state = "on" if on else "off"
+    else:
+        state = "ask" if user["level_emails"] else "off"
+    return render_template("unsubscribe.html", state=state, user=user, token=token, page="unsubscribe")
 
 
 # ─────────────────────────────
