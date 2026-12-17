@@ -81,15 +81,15 @@ def send(ab, now):
     return done, got
 
 
-def test_sent_at_6_15_eastern_on_the_first_day_and_only_to_that_level(env):
+def test_sent_at_6_28_eastern_on_the_first_day_and_only_to_that_level(env):
     ab, db = env
     week = 120
     fill_level(db, week, "novice")
     fill_level(db, week, "intermediate", complete=False)      # one question short
-    # Week starts Monday 00:00 Central (01:00 Eastern); nothing before 6:15 Eastern
-    done, got = send(ab, at(ab, week, 6, 0))
+    # Week starts Monday 00:00 Central (01:00 Eastern); nothing before 6:28 Eastern
+    done, got = send(ab, at(ab, week, 6, 27))
     assert done == [] and got == []
-    done, got = send(ab, at(ab, week, 6, 15))
+    done, got = send(ab, at(ab, week, 6, 28))
     assert [(d["difficulty"], d["sent"]) for d in done] == [("novice", 2)]
     assert sorted(m.recipients[0] for m in got) == ["nico@example.com", "nova@example.com"], "verified Novices only"
     m = got[0]
@@ -101,21 +101,21 @@ def test_sent_at_6_15_eastern_on_the_first_day_and_only_to_that_level(env):
     assert m.extra_headers["List-Unsubscribe"] == f"<{link}>"
     assert m.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     # once per week and level: the next hourly run sends nothing more
-    assert send(ab, at(ab, week, 7, 15)) == ([], [])
+    assert send(ab, at(ab, week, 7, 28)) == ([], [])
     # Intermediate finished on Wednesday afternoon goes out on the next run
     fill_level(db, week, "intermediate", complete="last")
-    done, got = send(ab, at(ab, week, 15, 15, day=2))
+    done, got = send(ab, at(ab, week, 15, 28, day=2))
     assert [(d["difficulty"], d["sent"]) for d in done] == [("intermediate", 1)]
     assert [m.recipients[0] for m in got] == ["ines@example.com"]
 
 
 def test_announce_time_follows_eastern_time_through_daylight_saving(env):
     ab, _ = env
-    # 6:15 Eastern is 11:15 UTC in winter and 10:15 UTC in summer
+    # 6:28 Eastern is 11:28 UTC in winter and 10:28 UTC in summer
     winter = next(w for w in range(1, 200) if ab.week_start(w).month == 1)
     summer = next(w for w in range(1, 200) if ab.week_start(w).month == 7)
-    assert ab.announce_from(winter).astimezone(ab.pytz.utc).strftime("%H:%M") == "11:15"
-    assert ab.announce_from(summer).astimezone(ab.pytz.utc).strftime("%H:%M") == "10:15"
+    assert ab.announce_from(winter).astimezone(ab.pytz.utc).strftime("%H:%M") == "11:28"
+    assert ab.announce_from(summer).astimezone(ab.pytz.utc).strftime("%H:%M") == "10:28"
     assert ab.announce_from(winter).weekday() == 0
 
 
@@ -134,7 +134,7 @@ def test_unsubscribed_players_are_skipped_and_can_come_back(env):
     assert sqlite3.connect(db).execute("SELECT level_emails FROM users WHERE id=?", (nova,)).fetchone()[0] == 0
     week = 121
     fill_level(db, week, "novice")
-    done, got = send(ab, at(ab, week, 6, 15))
+    done, got = send(ab, at(ab, week, 6, 28))
     assert [m.recipients[0] for m in got] == ["nico@example.com"]
     r = c.post(url, data={"action": "resubscribe"}, base_url="https://localhost")
     assert b"back on the list" in r.data
@@ -147,10 +147,10 @@ def test_mail_server_down_means_the_next_run_tries_again(env):
     week = 122
     fill_level(db, week, "advanced")
     with mock.patch.object(ab.mail, "connect", side_effect=OSError("mail server down")):
-        done, got = send(ab, at(ab, week, 6, 15))
+        done, got = send(ab, at(ab, week, 6, 28))
     assert done[0]["sent"] == 0 and done[0]["failed"] == 2
     assert not sqlite3.connect(db).execute("SELECT 1 FROM level_announcements WHERE week=?", (week,)).fetchone()
-    done, got = send(ab, at(ab, week, 7, 15))
+    done, got = send(ab, at(ab, week, 7, 28))
     assert sorted(m.recipients[0] for m in got) == ["ada@example.com", "admin@example.com"]
 
 

@@ -1,8 +1,8 @@
 """Emails players when their level's questions for the week are up. Run hourly as a PythonAnywhere
-scheduled task, at 15 minutes past the hour:
+scheduled task, at 28 minutes past the hour:
     python3.10 /home/Nranjan/ActualApp/notify_levels.py
 
-On the Monday a week starts, the 6:15 a.m. Eastern run announces every level that was loaded ahead
+On the Monday a week starts, the 6:28 a.m. Eastern run announces every level that was loaded ahead
 of time (whatever the time of year, since the times are checked in Eastern time). Later runs only
 catch a level that is ready but wasn't announced, e.g. if the mail server was down when the admin
 saved it; a level finished during the week is normally emailed the moment it's saved.

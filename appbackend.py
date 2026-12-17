@@ -358,7 +358,7 @@ def available_difficulties(db, week):
 # a level finished during its week is announced as soon as the admin saves the last of it.
 # Only players registered at that level hear about it, and anyone can unsubscribe.
 ET = pytz.timezone("America/New_York")
-ANNOUNCE_TIME = (6, 15)          # by 6:28 a.m. Eastern; the hourly task runs at :15 past
+ANNOUNCE_TIME = (6, 28)          # 6:28 a.m. Eastern; the hourly task runs at :28 past
 SITE_URL = os.environ.get("SITE_URL", "https://www.thebuzzerrace.com").rstrip("/")
 LEVEL_OF_DIFFICULTY = {d: d.capitalize() for d in DIFFICULTIES}
 
