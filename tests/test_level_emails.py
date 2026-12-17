@@ -187,3 +187,57 @@ def test_saving_the_last_questions_mid_week_emails_right_away(env):
         email_dispatched.receivers.clear()
     assert [(a["difficulty"], a["sent"]) for a in r.json["announced"]] == [("advanced", 2)], r.json
     assert sorted(m.recipients[0] for m in got) == ["ada@example.com", "admin@example.com"]
+
+
+class FakeConn:
+    """A mail server that refuses some sends ("Too many requests")."""
+    def __init__(self, refuse):
+        self.refuse, self.got, self.sends = refuse, [], 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def send(self, msg):
+        self.sends += 1
+        if self.refuse(msg.recipients[0], self.sends):
+            raise RuntimeError("SMTPDataError(550, 'Too many requests. You can only make 10 requests per second.')")
+        self.got.append(msg.recipients[0])
+
+
+def test_refused_emails_are_retried_then_queued_for_the_hourly_task(env, monkeypatch):
+    ab, db = env
+    monkeypatch.setattr(ab.time, "sleep", lambda s: None)
+    week = 122
+    fill_level(db, week, "novice")
+    # nova's first refusal clears on a retry; nico is refused every time during the first run
+    first = FakeConn(lambda to, n: (to == "nova@example.com" and n == 1) or to == "nico@example.com")
+    monkeypatch.setattr(ab.mail, "connect", lambda: first)
+    con = ab.get_db_connection()
+    done = ab.announce_ready_levels(con, now=at(ab, week, 6, 28))
+    assert [(d["sent"], d["failed"]) for d in done] == [(1, 1)] and first.got == ["nova@example.com"]
+    assert con.execute("SELECT COUNT(*) FROM level_email_retries").fetchone()[0] == 1
+    # the next hourly run sends only to nico
+    second = FakeConn(lambda to, n: False)
+    monkeypatch.setattr(ab.mail, "connect", lambda: second)
+    done = ab.announce_ready_levels(con, now=at(ab, week, 7, 28))
+    assert second.got == ["nico@example.com"] and done[0]["retry"]
+    assert tuple(con.execute("SELECT sent, failed FROM level_announcements WHERE week=?", (week,)).fetchone()) == (2, 0)
+    assert con.execute("SELECT COUNT(*) FROM level_email_retries").fetchone()[0] == 0
+    third = FakeConn(lambda to, n: False)
+    monkeypatch.setattr(ab.mail, "connect", lambda: third)
+    assert ab.announce_ready_levels(con, now=at(ab, week, 8, 28)) == [] and third.got == []
+    con.close()
+
+
+def test_emails_are_spaced_under_the_providers_limit(env, monkeypatch):
+    ab, db = env
+    naps = []
+    monkeypatch.setattr(ab.time, "sleep", naps.append)
+    conn = FakeConn(lambda to, n: False)
+    monkeypatch.setattr(ab.mail, "connect", lambda: conn)
+    players = [{"id": i, "username": f"p{i}", "email": f"p{i}@example.com"} for i in range(30)]
+    sent, missed = ab.send_level_emails(players, 122, "novice")
+    assert sent == 30 and not missed and len(naps) == 29 and all(1 / n <= 5 for n in naps), "at most 5 a second"

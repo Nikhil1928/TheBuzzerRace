@@ -274,6 +274,16 @@ def init_db():
             PRIMARY KEY (week, difficulty)
         )
     """)
+    # Players whose "questions are up" email didn't go through; the hourly task tries them again.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS level_email_retries (
+            week INTEGER NOT NULL,
+            difficulty TEXT NOT NULL,
+            user_id INTEGER NOT NULL,
+            tries INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (week, difficulty, user_id)
+        )
+    """)
     db.commit()
     db.close()
 
@@ -424,29 +434,84 @@ def announce_ready_levels(db, now=None, only=None):
         players = db.execute("SELECT id, username, email FROM users WHERE level = ? AND email_verified = 1 "
                              "AND level_emails = 1 AND email IS NOT NULL AND email <> ''",
                              (LEVEL_OF_DIFFICULTY[d],)).fetchall()
-        sent = failed = 0
-        try:
-            with app.app_context():
-                with mail.connect() as conn:          # one connection for the whole level
-                    for u in players:
-                        try:
-                            conn.send(level_email(u, week, d))
-                            sent += 1
-                        except Exception as e:
-                            failed += 1
-                            log(f"Week {week} {d} email to {u['email']} failed: {e!r}")
-        except Exception as e:                        # couldn't reach the mail server at all
-            log(f"Week {week} {d} emails: couldn't connect to the mail server: {e!r}")
-            failed = len(players) - sent
+        sent, missed = send_level_emails(players, week, d)
         if players and sent == 0:
-            # nothing went out: release the claim so the hourly task tries again
+            # nothing went out: release the claim so the hourly task tries the whole level again
             db.execute("DELETE FROM level_announcements WHERE week = ? AND difficulty = ?", (week, d))
         else:
             db.execute("UPDATE level_announcements SET sent = ?, failed = ? WHERE week = ? AND difficulty = ?",
-                       (sent, failed, week, d))
+                       (sent, len(missed), week, d))
+            db.executemany("INSERT OR IGNORE INTO level_email_retries (week, difficulty, user_id) VALUES (?, ?, ?)",
+                           [(week, d, u["id"]) for u in missed])
         db.commit()
+        failed = len(missed)
         log(f"Week {week} {d} is up: emailed {sent} player(s), {failed} failed")
         done.append({"week": week, "difficulty": d, "sent": sent, "failed": failed})
+    if only is None:                              # hourly: retry earlier misses (not ones from this run)
+        done += retry_level_emails(db, week, skip={x["difficulty"] for x in done})
+    return done
+
+
+# The mail provider takes at most 10 emails a second; stay well under it.
+EMAIL_GAP = 0.25          # seconds between emails
+EMAIL_TRIES = 3           # a refused email is tried again after a pause
+MAX_RETRY_RUNS = 5        # hourly runs before a missed player is given up on
+
+
+def send_level_emails(players, week, difficulty):
+    """Send each player the email over one connection, slowly. Returns (number sent, players missed)."""
+    sent, missed, handled = 0, [], 0
+    try:
+        with app.app_context():
+            with mail.connect() as conn:
+                for u in players:
+                    if handled:
+                        time.sleep(EMAIL_GAP)
+                    for attempt in range(1, EMAIL_TRIES + 1):
+                        try:
+                            conn.send(level_email(u, week, difficulty))
+                            sent += 1
+                            break
+                        except Exception as e:
+                            if attempt == EMAIL_TRIES:
+                                missed.append(u)
+                                log(f"Week {week} {difficulty} email to {u['email']} failed: {e!r}")
+                            else:
+                                time.sleep(2 * attempt)
+                    handled += 1
+    except Exception as e:                        # couldn't reach (or lost) the mail server
+        log(f"Week {week} {difficulty} emails: lost the mail server: {e!r}")
+        missed += list(players[handled:])
+    return sent, missed
+
+
+def retry_level_emails(db, week, skip=()):
+    """Hourly: try again the players of this week whose email didn't go through."""
+    db.execute("DELETE FROM level_email_retries WHERE week <> ? OR tries > ?", (week, MAX_RETRY_RUNS))
+    db.commit()
+    done = []
+    for d in DIFFICULTIES:
+        if d in skip:
+            continue
+        players = db.execute("SELECT u.id, u.username, u.email FROM level_email_retries r JOIN users u ON u.id = r.user_id "
+                             "WHERE r.week = ? AND r.difficulty = ? AND u.email_verified = 1 AND u.level_emails = 1 "
+                             "AND u.email IS NOT NULL AND u.email <> ''", (week, d)).fetchall()
+        if not players:
+            continue
+        sent, missed = send_level_emails(players, week, d)
+        missed_ids = {u["id"] for u in missed}
+        for u in players:
+            if u["id"] in missed_ids:
+                db.execute("UPDATE level_email_retries SET tries = tries + 1 WHERE week = ? AND difficulty = ? AND user_id = ?",
+                           (week, d, u["id"]))
+            else:
+                db.execute("DELETE FROM level_email_retries WHERE week = ? AND difficulty = ? AND user_id = ?",
+                           (week, d, u["id"]))
+        db.execute("UPDATE level_announcements SET sent = sent + ?, failed = ? WHERE week = ? AND difficulty = ?",
+                   (sent, len(missed), week, d))
+        db.commit()
+        log(f"Week {week} {d}: retried {len(players)} missed email(s), {sent} sent, {len(missed)} still failing")
+        done.append({"week": week, "difficulty": d, "sent": sent, "failed": len(missed), "retry": True})
     return done
 
 
