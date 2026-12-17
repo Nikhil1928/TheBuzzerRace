@@ -93,7 +93,8 @@ def test_sent_at_6_15_eastern_on_the_first_day_and_only_to_that_level(env):
     assert [(d["difficulty"], d["sent"]) for d in done] == [("novice", 2)]
     assert sorted(m.recipients[0] for m in got) == ["nico@example.com", "nova@example.com"], "verified Novices only"
     m = got[0]
-    assert m.subject == f"Week {week} Novice questions are up"
+    assert m.subject == f"Week {week} Novice Questions are Live!"
+    assert re.search(r"This week's Novice questions are ready on The Buzzer Race \(week \d+, starting \w+day, \w+ \d+\)!\n", m.body)
     assert "This week's Novice questions are ready" in m.body and "/game" in m.body
     assert "Intermediate" not in m.body and "Advanced" not in m.body
     link = re.search(r"Unsubscribe here: (\S+)", m.body).group(1)

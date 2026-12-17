@@ -382,11 +382,11 @@ def level_email(user, week, difficulty):
     level = LEVEL_OF_DIFFICULTY[difficulty]
     start = week_start(week)
     unsub = unsubscribe_url(user["id"])
-    msg = Message(f"Week {week} {level} questions are up", recipients=[user["email"]])
+    msg = Message(f"Week {week} {level} Questions are Live!", recipients=[user["email"]])
     msg.body = (
         f"Salve {user['username']},\n\n"
         f"This week's {level} questions are ready on The Buzzer Race "
-        f"(week {week}, starting {start:%A, %B} {start.day}).\n\n"
+        f"(week {week}, starting {start:%A, %B} {start.day})!\n\n"
         f"Play here: {SITE_URL}/game\n\n"
         f"You're getting this because you play The Buzzer Race at the {level} level.\n"
         f"Don't want these emails? Unsubscribe here: {unsub}\n\n"
