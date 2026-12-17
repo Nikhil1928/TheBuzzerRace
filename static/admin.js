@@ -205,22 +205,144 @@ document.addEventListener('DOMContentLoaded', () => {
     weekDate.textContent = `starts ${when}${note}`;
   }
 
-  async function viewQuestions(week, level) {
+  // --- Viewing and editing saved questions ---
+  let viewing = null;   // {week, level} shown in the viewer
+  const viewerMsg = document.getElementById('viewer-message');
+  const SERIES_NAME = { main: 'Main', tiebreaker: 'Tiebreaker', extra: 'Category only' };
+  const CATS_AT = { novice: ['mythology', 'history', 'language'], intermediate: ['mythology', 'history', 'language'],
+                    advanced: ['mythology', 'history', 'language', 'literature'] };
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  function setViewerMessage(text, kind) { viewerMsg.textContent = text || ''; viewerMsg.className = 'message' + (kind ? ' ' + kind : ''); }
+
+  function questionView(q) {
+    const li = el('li');
+    li.dataset.id = q.id;
+    if (q.series === 'tiebreaker') li.appendChild(el('span', 'Tiebreaker', 'tag'));
+    if (q.series === 'extra') li.appendChild(el('span', 'Category only', 'tag tag-quiet'));
+    if (q.category) li.appendChild(el('span', CAT_NAME[q.category] || q.category, 'tag tag-cat'));
+    li.appendChild(el('span', q.question));
+    li.appendChild(el('div', `Answer: ${q.answer}`, 'answer'));
+    const actions = el('div', '', 'q-actions');
+    const edit = el('button', 'Edit', 'link');
+    edit.type = 'button';
+    edit.addEventListener('click', () => li.replaceWith(questionForm(q)));
+    const del = el('button', 'Delete', 'link danger');
+    del.type = 'button';
+    del.addEventListener('click', () => deleteOne(q));
+    actions.append(edit, del);
+    li.appendChild(actions);
+    return li;
+  }
+
+  function field(labelText, input) {
+    const wrap = el('label', '', 'q-field');
+    wrap.appendChild(el('span', labelText, 'q-label'));
+    wrap.appendChild(input);
+    return wrap;
+  }
+
+  function select(options, value) {
+    const s = el('select', '', 'input');
+    options.forEach(([v, text]) => {
+      const o = el('option', text);
+      o.value = v;
+      if (v === value) o.selected = true;
+      s.appendChild(o);
+    });
+    return s;
+  }
+
+  function questionForm(q) {
+    const li = el('li', '', 'q-editing');
+    li.dataset.id = q.id;
+    const question = el('textarea', '', 'input');
+    question.rows = 3;
+    question.value = q.question;
+    const answer = el('input', '', 'input');
+    answer.value = q.answer;
+    const level = select(LEVELS.map(l => [l, cap(l)]), viewing.level);
+    const series = select(Object.entries(SERIES_NAME), q.series);
+    const category = el('select', '', 'input');
+    const fillCats = () => {
+      const keep = category.value || q.category || '';
+      category.innerHTML = '';
+      [['', 'None']].concat(CATS_AT[level.value].map(c => [c, CAT_NAME[c]])).forEach(([v, t]) => {
+        const o = el('option', t);
+        o.value = v;
+        if (v === keep) o.selected = true;
+        category.appendChild(o);
+      });
+    };
+    fillCats();
+    level.addEventListener('change', fillCats);
+    const week = el('input', '', 'input');
+    week.type = 'number';
+    week.min = '1';
+    week.value = viewing.week;
+
+    const grid = el('div', '', 'q-grid');
+    grid.append(field('Level', level), field('Type', series), field('Category', category), field('Week', week));
+    const err = el('div', '', 'message');
+    const save = el('button', 'Save', 'btn btn-small');
+    save.type = 'button';
+    const cancel = el('button', 'Cancel', 'btn btn-small btn-quiet');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => li.replaceWith(questionView(q)));
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      err.textContent = '';
+      try {
+        const data = await api('/admin/questions/update', {
+          id: q.id, question: question.value, answer: answer.value, difficulty: level.value,
+          series: series.value, category: category.value, week: week.value
+        });
+        if (data.status !== 'success') throw new Error(data.message || 'Not saved.');
+        const moved = data.question.week !== viewing.week || data.question.difficulty !== viewing.level;
+        const where = l => `week ${l.week} ${l.difficulty}: ${l.short.length ? l.short.join('; ') : 'ready'}`;
+        const sent = (data.announced || []).map(a => ` 📣 Emailed ${a.sent} ${cap(a.difficulty)} player${a.sent === 1 ? '' : 's'} that week ${a.week} is up.`).join('');
+        setViewerMessage((moved ? `✅ Moved to week ${data.question.week} ${data.question.difficulty}. ` : '✅ Saved. ') +
+          'Now ' + data.levels.map(where).join(' · ') + '.' + sent, 'ok');
+        await viewQuestions(viewing.week, viewing.level, true);
+        await loadWeeks();
+      } catch (e) {
+        err.textContent = e.message;
+        err.className = 'message error';
+        save.disabled = false;
+      }
+    });
+    const buttons = el('div', '', 'q-actions');
+    buttons.append(save, cancel);
+    li.append(field('Question', question), field('Answer', answer), grid, err, buttons);
+    setTimeout(() => question.focus(), 0);
+    return li;
+  }
+
+  async function deleteOne(q) {
+    if (!window.confirm(`Delete this question from week ${viewing.week} ${viewing.level}?\n\n${q.question.slice(0, 160)}`)) return;
+    try {
+      const data = await api('/admin/questions/delete_one', { id: q.id });
+      if (data.status !== 'success') throw new Error(data.message || 'Not deleted.');
+      setViewerMessage('Deleted one question.', 'ok');
+      await viewQuestions(viewing.week, viewing.level, true);
+      await loadWeeks();
+    } catch (e) {
+      setViewerMessage(e.message, 'error');
+    }
+  }
+
+  async function viewQuestions(week, level, keepMessage) {
     const data = await api(`/admin/questions/list?week=${week}&difficulty=${level}`);
-    document.getElementById('viewer-title').textContent = `Week ${week}, ${level}`;
+    viewing = { week, level };
+    if (!keepMessage) setViewerMessage('');
+    document.getElementById('viewer-title').textContent = `Week ${week}, ${level} (${data.questions.length} question${data.questions.length === 1 ? '' : 's'})`;
     const list = document.getElementById('viewer-list');
     list.innerHTML = '';
-    data.questions.forEach(q => {
-      const li = el('li');
-      if (q.series === 'tiebreaker') li.appendChild(el('span', 'Tiebreaker', 'tag'));
-      if (q.series === 'extra') li.appendChild(el('span', 'Category only', 'tag tag-quiet'));
-      if (q.category) li.appendChild(el('span', CAT_NAME[q.category] || q.category, 'tag tag-cat'));
-      li.appendChild(el('span', q.question));
-      li.appendChild(el('div', `Answer: ${q.answer}`, 'answer'));
-      list.appendChild(li);
-    });
-    viewer.classList.remove('hidden');
-    viewer.scrollIntoView({ behavior: 'smooth' });
+    data.questions.forEach(q => list.appendChild(questionView(q)));
+    if (!data.questions.length) list.appendChild(el('li', 'No questions left here.', 'muted'));
+    if (!keepMessage) {
+      viewer.classList.remove('hidden');
+      viewer.scrollIntoView({ behavior: 'smooth' });
+    }
   }
 
   document.getElementById('viewer-close').addEventListener('click', () => viewer.classList.add('hidden'));

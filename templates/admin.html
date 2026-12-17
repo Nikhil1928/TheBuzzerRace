@@ -37,6 +37,8 @@
         <h3 id="viewer-title"></h3>
         <button type="button" id="viewer-close" class="btn btn-quiet">Close</button>
       </div>
+      <p class="muted viewer-help">Use Edit to change a question's wording, answer, level, type, category or week. Games players have already started keep the version they were given.</p>
+      <div id="viewer-message" class="message" role="status"></div>
       <ol id="viewer-list"></ol>
     </div>
   </section>
@@ -95,4 +97,4 @@
     </ul>
   </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=9) }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=10) }}"></script>{% endblock %}

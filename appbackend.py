@@ -20,7 +20,7 @@ import re
 import pytz
 
 from answer_check import is_correct, display_answer
-from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine,
+from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine, check_row,
                           CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings,
                           FULL_MAIN, FULL_TIEBREAKERS, CATEGORY_SIZE)
 
@@ -1176,7 +1176,7 @@ def admin_list():
     week = request.args.get("week", type=int)
     difficulty = (request.args.get("difficulty") or "").lower()
     db = get_db_connection()
-    rows = db.execute("SELECT question, answer, series, category FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
+    rows = db.execute("SELECT rowid AS id, question, answer, series, category FROM questions WHERE week = ? AND LOWER(difficulty) = ? "
                       "ORDER BY CASE series WHEN 'main' THEN 0 WHEN 'tiebreaker' THEN 1 ELSE 2 END, category, rowid",
                       (week, difficulty)).fetchall()
     db.close()
@@ -1202,6 +1202,67 @@ def admin_delete():
     db.close()
     log(f"Admin {session.get('username')} deleted week {week} {difficulty} ({cur.rowcount} questions)")
     return jsonify({"status": "success", "deleted": cur.rowcount})
+
+
+@app.route("/admin/questions/update", methods=["POST"])
+def admin_update_question():
+    """Change one saved question: its text, answer, level, type, category or week.
+    Games already started keep the copy they were dealt, so this only affects games started later."""
+    err = admin_only()
+    if err:
+        return err
+    data = json_body()
+    try:
+        qid = int(data.get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Unknown question"}), 400
+    row, problem = check_row({k: data.get(k) for k in ("question", "answer", "difficulty", "series", "category", "week")},
+                             "This question")
+    if problem:
+        return jsonify({"status": "error", "message": problem}), 400
+    db = get_db_connection()
+    try:
+        old = db.execute("SELECT week, LOWER(difficulty) AS difficulty FROM questions WHERE rowid = ?", (qid,)).fetchone()
+        if not old:
+            return jsonify({"status": "error", "message": "That question isn't saved any more. Reload the page."}), 404
+        db.execute("UPDATE questions SET question = ?, answer = ?, difficulty = ?, week = ?, series = ?, category = ? "
+                   "WHERE rowid = ?", (row["question"], row["answer"], row["difficulty"], row["week"], row["series"],
+                                       row["category"], qid))
+        db.commit()
+        counts = week_counts(db)
+        try:                         # moving a question in can finish a level of this week
+            announced = announce_ready_levels(db, only={row["difficulty"]})
+        except Exception as e:
+            log(f"Level emails after an edit failed: {e!r}")
+            announced = []
+    finally:
+        db.close()
+    log(f"Admin {session.get('username')} edited question {qid} (week {old['week']} {old['difficulty']} -> "
+        f"week {row['week']} {row['difficulty']} {row['series']} {row['category'] or ''})")
+    places = {(int(old["week"]), old["difficulty"]), (row["week"], row["difficulty"])}
+    levels = [dict(level_status(counts.get(p, empty_counts()), p[1]), week=p[0], difficulty=p[1]) for p in sorted(places)]
+    return jsonify({"status": "success", "question": dict(row, id=qid), "levels": levels, "announced": announced})
+
+
+@app.route("/admin/questions/delete_one", methods=["POST"])
+def admin_delete_question():
+    err = admin_only()
+    if err:
+        return err
+    try:
+        qid = int(json_body().get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Unknown question"}), 400
+    db = get_db_connection()
+    try:
+        cur = db.execute("DELETE FROM questions WHERE rowid = ?", (qid,))
+        db.commit()
+    finally:
+        db.close()
+    if not cur.rowcount:
+        return jsonify({"status": "error", "message": "That question isn't saved any more. Reload the page."}), 404
+    log(f"Admin {session.get('username')} deleted question {qid}")
+    return jsonify({"status": "success"})
 
 
 # ─────────────────────────────

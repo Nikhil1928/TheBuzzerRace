@@ -99,39 +99,48 @@ def parse_questions(text, default_week=None):
             problems.append(f"Row {line_no}: expected question, answer, level, type, category — found {len(cells)} column(s).")
             continue
 
-        question, answer = rec.get("question", ""), rec.get("answer", "")
-        difficulty = _level(rec.get("difficulty", ""))
-        series = _series(rec.get("series", "") or "main")
-        category_text = rec.get("category", "").strip()
-        category = _category(category_text) if category_text else None
-        week_text = rec.get("week", "").strip()
-        week = int(week_text) if week_text.isdigit() else default_week
-
-        label = f"Row {line_no}"
-        if not question:
-            problems.append(f"{label}: the question is empty.")
-        elif not answer:
-            problems.append(f"{label}: the answer is empty.")
-        elif not difficulty:
-            problems.append(f"{label}: level '{rec.get('difficulty', '')}' should be novice, intermediate or advanced.")
-        elif not series:
-            problems.append(f"{label}: type '{rec.get('series', '')}' should be main, tiebreaker or extra.")
-        elif category_text and not category:
-            problems.append(f"{label}: category '{category_text}' should be mythology, history, language or literature.")
-        elif category and category not in CATEGORIES_BY_DIFFICULTY[difficulty]:
-            problems.append(f"{label}: {category.capitalize()} is only offered at advanced level.")
-        elif series == "extra" and not category:
-            problems.append(f"{label}: extra questions need a category (they only appear in that category's round).")
-        elif week_text and not week_text.isdigit():
-            problems.append(f"{label}: week '{week_text}' isn't a number.")
-        elif not week or week < 1:
-            problems.append(f"{label}: no week given.")
-        elif len(question) > 2000 or len(answer) > 300:
-            problems.append(f"{label}: the question or answer is too long.")
+        row, problem = check_row(rec, f"Row {line_no}", default_week)
+        if problem:
+            problems.append(problem)
         else:
-            rows.append({"question": re.sub(r"\s+", " ", question), "answer": answer.strip(),
-                         "difficulty": difficulty, "week": week, "series": series, "category": category})
+            rows.append(row)
     return rows, problems
+
+
+def check_row(rec, label="This question", default_week=None):
+    """One question's fields (question, answer, difficulty, series, category, week as text) checked
+    the same way for a pasted row and an edit. Returns (row, None) or (None, problem)."""
+    question, answer = str(rec.get("question") or "").strip(), str(rec.get("answer") or "").strip()
+    difficulty = _level(str(rec.get("difficulty") or ""))
+    series = _series(str(rec.get("series") or "") or "main")
+    category_text = str(rec.get("category") or "").strip()
+    category = _category(category_text) if category_text else None
+    week_text = str(rec.get("week") or "").strip()
+    week = int(week_text) if week_text.isdigit() else default_week
+
+    if not question:
+        return None, f"{label}: the question is empty."
+    if not answer:
+        return None, f"{label}: the answer is empty."
+    if not difficulty:
+        return None, f"{label}: level '{rec.get('difficulty', '')}' should be novice, intermediate or advanced."
+    if not series:
+        return None, f"{label}: type '{rec.get('series', '')}' should be main, tiebreaker or extra."
+    if category_text and not category:
+        return None, f"{label}: category '{category_text}' should be mythology, history, language or literature."
+    if category and category not in CATEGORIES_BY_DIFFICULTY[difficulty]:
+        return None, f"{label}: {category.capitalize()} is only offered at advanced level."
+    if series == "extra" and not category:
+        return None, f"{label}: extra questions need a category (they only appear in that category's round)."
+    if week_text and not week_text.isdigit():
+        return None, f"{label}: week '{week_text}' isn't a number."
+    if not week or week < 1:
+        return None, f"{label}: no week given."
+    if len(question) > 2000 or len(answer) > 300:
+        return None, f"{label}: the question or answer is too long."
+    return {"question": re.sub(r"\s+", " ", question), "answer": answer,
+            "difficulty": difficulty, "week": week, "series": series, "category": category}, None
+
 
 
 def empty_counts():

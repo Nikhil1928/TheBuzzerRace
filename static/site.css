@@ -628,3 +628,15 @@ button.link.danger { color: var(--bad); }
 .attention-head { font-weight: 700; }
 .attention-question { color: var(--ink); }
 #older-accounts summary { cursor: pointer; color: var(--muted); margin-top: 4px; }
+
+/* Editing a saved question in the admin viewer */
+.viewer-help { margin: 4px 0 8px; font-size: 0.9rem; }
+.viewer .q-actions { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
+.viewer .q-actions .link { font-size: 0.9rem; }
+.viewer li.q-editing { background: var(--surface-warm); border: 2px solid var(--blue); border-radius: var(--radius); padding: 12px 14px; list-style-position: inside; }
+.viewer .q-field { display: block; margin-bottom: 8px; }
+.viewer .q-label { display: block; font-weight: 700; font-size: 0.85rem; margin-bottom: 3px; }
+.viewer .q-field textarea { width: 100%; resize: vertical; font: inherit; }
+.viewer .q-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.viewer .q-grid .input { padding: 7px 9px; }
+@media (max-width: 700px) { .viewer .q-grid { grid-template-columns: 1fr 1fr; } }
