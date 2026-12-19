@@ -427,9 +427,10 @@ with mock.patch.object(ab.mail, "send", side_effect=fake_send):
     loose_ok = [("Gaios Marius", "(Gaius) Marius"), ("Marus", "Marius"), ("Mairus", "Marius"), ("Ceasar", "Caesar"),
                 ("Cicro", "Cicero"), ("Tarquinus", "Tarquinius"), ("Agamemnen", "Agamemnon"), ("Odisseus", "Odysseus"),
                 ("Achillas", "Achilles"), ("Herakles", "Heracles"), ("Filippus", "Philippus"), ("Akilles", "Achilles"),
-                ("Ajaks", "Ajax"), ("Kerberos", "Cerberus"), ("Herekles", "Heracles")]
-    loose_no = [("Mars", "Marius"), ("Darius", "Marius"), ("Athens", "Athena"), ("Dodo", "Dido"), ("Sula", "Sulla"),
-                ("Agamemmnon", "Agamemnon"), ("Tarkwinius", "Tarquinius"), ("Hercules", "Heracles"), ("Hercules", "Herakles"),
+                ("Ajaks", "Ajax"), ("Kerberos", "Cerberus"), ("Herekles", "Heracles"),
+                ("Galus", "Gallus"), ("Sula", "Sulla"), ("Agamemmnon", "Agamemnon"), ("Odyseus", "Odysseus"),
+                ("Crasus", "Crassus"), ("Acilles", "Achilles")]
+    loose_no = [("Mars", "Marius"), ("Darius", "Marius"), ("Athens", "Athena"), ("Dodo", "Dido"), ("Tarkwinius", "Tarquinius"), ("Hercules", "Heracles"), ("Hercules", "Herakles"),
                 ("Heracles", "Hercules"), ("1067", "1066"), ("Marius Gaius", "(Gaius) Marius"), ("Marus Gaius", "(Gaius) Marius")]
     check(all(is_correct(a, b) for a, b in loose_ok), "vowel slips forgiven outside strict questions")
     check(not any(is_correct(a, b) for a, b in loose_no), "consonant slips, short words, order and Greek/Roman swaps never forgiven")

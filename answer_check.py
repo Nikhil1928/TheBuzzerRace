@@ -183,7 +183,7 @@ def split_optional(answer):
 
 # ── Typos (questions that aren't strict) ─────────────────────────────
 # Consonants must always be right, though spellings of the same sound are equal (c/k, f/ph,
-# c/ch/kh, x/ks: Herakles = Heracles); only vowels may slip (a wrong, missing or extra vowel, or two
+# c/ch/kh, x/ks: Herakles = Heracles; a doubled consonant = a single one: Galus = Gallus); only vowels may slip (a wrong, missing or extra vowel, or two
 # neighbouring letters swapped). Each word of the answer line gets its own allowance by length: none under
 # 5 letters, one for 5-7 letters, two for 8 or more. Questions marked strict take no slips at all.
 _VOWELS_RE = re.compile(r"([^aeiouy])")
@@ -222,11 +222,15 @@ def _counterparts(typed, word):
 _SAME_SOUND = [("ph", "f"), ("ch", "c"), ("kh", "c"), ("x", "cs"), ("k", "c")]
 
 
+_DOUBLED = re.compile(r"([^aeiouy])\1+")
+
+
 def same_sound(word):
-    """One spelling for consonants that sound alike: 'herakles' -> 'heracles', 'filippus' = 'philippus'."""
+    """One spelling for consonants that sound alike: 'herakles' -> 'heracles', 'filippus' = 'philippus',
+    and a doubled consonant is the same as a single one: 'galus' = 'gallus', 'agamemmnon' = 'agamemnon'."""
     for a, b in _SAME_SOUND:
         word = word.replace(a, b)
-    return word
+    return _DOUBLED.sub(r"\1", word)
 
 
 def _word_close(typed, word):
