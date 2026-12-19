@@ -19,7 +19,7 @@ also work as they are.
 """
 import csv
 
-from answer_check import prompt_problem
+from answer_check import prompt_problem, strip_marks
 import io
 import re
 
@@ -82,7 +82,7 @@ def parse_questions(text, default_week=None):
 
     # Header row?
     columns = None
-    header = [c.strip().lower() for c in table[0]] if table else []
+    header = [strip_marks(c).strip().lower() for c in table[0]] if table else []   # a bold header row is fine
     mapped = [_HEADER_NAMES.get(h) for h in header]
     if "question" in mapped and "answer" in mapped:
         columns = mapped
@@ -117,6 +117,8 @@ def check_row(rec, label="This question", default_week=None):
     """One question's fields (question, answer, difficulty, series, category, week as text) checked
     the same way for a pasted row and an edit. Returns (row, None) or (None, problem)."""
     question, answer = str(rec.get("question") or "").strip(), str(rec.get("answer") or "").strip()
+    # Only the question and answer keep italics and bold; a formatted level or type cell is read plainly.
+    rec = {k: (v if k in ("question", "answer") or not isinstance(v, str) else strip_marks(v)) for k, v in rec.items()}
     difficulty = _level(str(rec.get("difficulty") or ""))
     series = _series(str(rec.get("series") or "") or "main")
     category_text = str(rec.get("category") or "").strip()

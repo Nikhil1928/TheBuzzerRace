@@ -243,6 +243,20 @@ def _close(answer, candidate):
     return len(a) == len(c) and all(_word_close(x, y) for x, y in zip(a, c))
 
 
+# ── Italics and bold: *italic*, **bold**, ***both***, \* for a real asterisk ──
+_MARKS = re.compile(r"\\\*|\*+")
+
+
+def strip_marks(text):
+    """The text without its formatting markers (static/format.js reads them the same way)."""
+    return _MARKS.sub(lambda m: "*" if m.group() == "\\*" else "", str(text or ""))
+
+
+def word_count(text):
+    """Words in a question as the game shows them, one buzz point each."""
+    return len(strip_marks(text).split())
+
+
 # ── Prompts ──────────────────────────────────────────────────────────
 _NOTE = re.compile(r"\[([^\]]*)\]")
 _PROMPT = re.compile(r"prompt\s+on\s+'(.+?)'(?:\s+with\s+'(.+?)')?\s*(?=[;,]|$|prompt\s+on)", re.I | re.S)

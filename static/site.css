@@ -642,3 +642,7 @@ button.link.danger { color: var(--bad); }
 .viewer .q-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .viewer .q-grid .input { padding: 7px 9px; }
 @media (max-width: 700px) { .viewer .q-grid { grid-template-columns: 1fr 1fr; } }
+
+/* Italics and bold written as *italic*, **bold**, ***both*** (static/format.js) */
+.fmt-i { font-style: italic; }
+.fmt-b { font-weight: 700; }

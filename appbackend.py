@@ -19,7 +19,7 @@ import os
 import re
 import pytz
 
-from answer_check import is_correct, is_strict, display_answer, prompt_for
+from answer_check import is_correct, is_strict, display_answer, prompt_for, word_count
 from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine, check_row,
                           CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings,
                           FULL_MAIN, FULL_TIEBREAKERS, CATEGORY_SIZE)
@@ -568,7 +568,7 @@ def utc_now_text():
 def points_for(question, buzz_index):
     if question["tb"]:
         return TIEBREAKER_POINTS
-    return MAIN_POINTS + bonus_for(buzz_index or 0, len(question["q"].split(" ")))
+    return MAIN_POINTS + bonus_for(buzz_index or 0, word_count(question["q"]))
 
 
 def bonus_for(buzz_index, word_count):
@@ -764,7 +764,7 @@ def game_buzz():
         if game["phase"] != "reading":
             return jsonify({"status": "error", "message": "Not accepting buzzes right now"}), 409
         q = current_question(game)
-        words = len(q["q"].split(" "))
+        words = word_count(q["q"])
         elapsed = now() - game["served_at"]
         if elapsed > words * WORD_INTERVAL + BUZZ_WINDOW + GRACE:
             resolve_current(db, game)

@@ -90,8 +90,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function setResult(kind, headline, detail) {
     resultElement.className = 'result' + (kind ? ` is-${kind}` : '');
-    resultElement.textContent = headline || '';
-    if (detail) resultElement.appendChild(el('span', detail, 'detail'));
+    Fmt.render(resultElement, headline || '');
+    if (detail) resultElement.appendChild(Fmt.render(el('span', null, 'detail'), detail));
     questionElement.classList.remove('is-correct', 'is-wrong');
     if (kind) questionElement.classList.add(`is-${kind}`);
   }
@@ -367,7 +367,7 @@ document.addEventListener('DOMContentLoaded', () => {
     canBuzz = true;
     answering = false;
     buzzRequest = null;
-    words = question.text.split(' ');
+    words = Fmt.words(question.text);
     currentIndex = 0;
     questionElement.textContent = '';
     answerInput.value = '';
@@ -380,7 +380,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     interval = setInterval(() => {
       if (currentIndex < words.length) {
-        questionElement.textContent += words[currentIndex++] + ' ';
+        Fmt.appendWord(questionElement, words[currentIndex++]);
+        questionElement.append(' ');
       } else {
         clearInterval(interval);
         startCountdown(BUZZ_SECONDS, 'Time to buzz', () => timeUp());
@@ -389,7 +390,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function showRestOfQuestion() {
-    questionElement.textContent += words.slice(currentIndex).join(' ');
+    words.slice(currentIndex).forEach(w => {
+      Fmt.appendWord(questionElement, w);
+      questionElement.append(' ');
+    });
     currentIndex = words.length;
   }
 
@@ -484,15 +488,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- Summary ---
   function buzzContext(text, buzzIndex) {
-    const w = text.split(' ');
+    const w = Fmt.words(text);
     const p = el('p', null, 'ctx');
     if (buzzIndex == null || buzzIndex < 0 || buzzIndex >= w.length) {
       p.textContent = 'No buzz';
       return p;
     }
-    p.append('Buzzed at: ' + (buzzIndex > 0 ? '…' + w[buzzIndex - 1] + ' ' : ''));
-    p.appendChild(el('strong', w[buzzIndex]));
-    if (buzzIndex < w.length - 1) p.append(' ' + w[buzzIndex + 1] + '…');
+    p.append('Buzzed at: ');
+    if (buzzIndex > 0) {
+      p.append('…');
+      Fmt.appendWord(p, w[buzzIndex - 1]);
+      p.append(' ');
+    }
+    const strong = el('strong');
+    Fmt.appendWord(strong, w[buzzIndex]);
+    p.appendChild(strong);
+    if (buzzIndex < w.length - 1) {
+      p.append(' ');
+      Fmt.appendWord(p, w[buzzIndex + 1]);
+      p.append('…');
+    }
     return p;
   }
 
@@ -556,7 +571,7 @@ document.addEventListener('DOMContentLoaded', () => {
       li.appendChild(el('span', n, 'num'));
       const body = el('div');
       const said = (!r.answer || r.answer === 'Unanswered') ? 'no answer' : `you said: ${r.answer}`;
-      body.appendChild(el('div', r.correct ? r.correct_answer : `${r.correct_answer} (${said})`));
+      body.appendChild(Fmt.render(el('div'), r.correct ? r.correct_answer : `${r.correct_answer} (${said.replace(/\*/g, '\\*')})`));
       li.appendChild(body);
       li.appendChild(el('span', r.correct ? `+${Number(r.points).toFixed(1)}` : '0', 'points' + (r.correct ? '' : ' zero')));
       li.appendChild(buzzContext(r.question, r.buzz_index));

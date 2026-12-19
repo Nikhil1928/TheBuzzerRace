@@ -81,11 +81,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const li = el('li');
     const where = `Week ${r.week}, ${r.difficulty}${r.category ? ', ' + (CAT_NAME[r.category] || r.category) : ''}`;
     li.appendChild(el('div', `${r.username}, ${where}`, 'attention-head'));
-    li.appendChild(el('div', r.question, 'attention-question'));
+    li.appendChild(Fmt.render(el('div', null, 'attention-question'), r.question));
     [['They answered: ', r.given_answer], ['Answer key: ', r.correct_answer]].forEach(([label, value]) => {
       const line = el('div');
       line.appendChild(el('span', label, 'muted'));
-      line.appendChild(el('strong', value));
+      line.appendChild(Fmt.render(el('strong'), value));
       li.appendChild(line);
     });
     if (r.note) li.appendChild(el('div', `Their note: ${r.note}`, 'muted'));
@@ -221,8 +221,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (q.series === 'extra') li.appendChild(el('span', 'Category only', 'tag tag-quiet'));
     if (q.category) li.appendChild(el('span', CAT_NAME[q.category] || q.category, 'tag tag-cat'));
     if (q.strict) li.appendChild(el('span', 'Strict', 'tag tag-quiet'));
-    li.appendChild(el('span', q.question));
-    li.appendChild(el('div', `Answer: ${q.answer}`, 'answer'));
+    li.appendChild(Fmt.render(el('span'), q.question));
+    li.appendChild(Fmt.render(el('div', null, 'answer'), `Answer: ${q.answer}`));
     const actions = el('div', '', 'q-actions');
     const edit = el('button', 'Edit', 'link');
     edit.type = 'button';
@@ -375,6 +375,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   weekInput.addEventListener('input', () => { showWeekDate(); invalidate(); });
   pasteBox.addEventListener('input', invalidate);
+  // Pasting from a spreadsheet or Word keeps italics and bold, as *italic*, **bold**, ***both***.
+  pasteBox.addEventListener('paste', e => {
+    const text = Fmt.fromClipboard(e.clipboardData && e.clipboardData.getData('text/html'));
+    if (!text || !/\*/.test(text)) return;          // nothing formatted: let the browser paste as usual
+    e.preventDefault();
+    const { selectionStart: a, selectionEnd: b, value } = pasteBox;
+    pasteBox.value = value.slice(0, a) + text + value.slice(b);
+    pasteBox.selectionStart = pasteBox.selectionEnd = a + text.length;
+    invalidate();
+  });
   replaceBox.addEventListener('change', invalidate);
 
   fileInput.addEventListener('change', async () => {
@@ -447,7 +457,8 @@ document.addEventListener('DOMContentLoaded', () => {
     tbody.innerHTML = '';
     data.rows.forEach((r, i) => {
       const tr = el('tr');
-      [i + 1, r.week, r.difficulty, r.series, r.category ? CAT_NAME[r.category] : '', r.question, r.answer].forEach(v => tr.appendChild(el('td', String(v))));
+      [i + 1, r.week, r.difficulty, r.series, r.category ? CAT_NAME[r.category] : ''].forEach(v => tr.appendChild(el('td', String(v))));
+      [r.question, r.answer].forEach(v => tr.appendChild(Fmt.render(el('td'), v)));
       if (long.some(p => p.startsWith(`#${i + 1}:`))) tr.classList.add('row-long');
       tbody.appendChild(tr);
     });

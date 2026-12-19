@@ -49,6 +49,7 @@
       <li>Write one question per line: <strong>question, answer, level, type, category</strong>. You can type them here, paste rows from a spreadsheet, or choose a CSV file.</li>
       <li><strong>Type</strong>: <code>main</code> (one of the full round's 10), <code>tiebreaker</code> (one of its 5 tiebreakers) or <code>extra</code> (only in a category round). Leave it out and it counts as main.</li>
       <li><strong>Category</strong> (optional for main and tiebreaker): <code>mythology</code>, <code>history</code>, <code>language</code>, or <code>literature</code> for advanced. It also puts the question in that category's quick 5, where a tiebreaker plays as a normal question. Extra questions need one.</li>
+      <li><strong>Italics and bold</strong>: <code>*Aeneid*</code> for italics, <code>**amāvit**</code> for bold, <code>***Metamorphoses***</code> for both, in questions and answers. Pasting from a spreadsheet or Word keeps italics and bold and writes these markers for you. Players see the formatting; it's ignored when checking answers and doesn't change the word count. For a real asterisk, write <code>\*</code>.</li>
       <li><strong>Prompts</strong>: end the answer with a note like <code>julius caesar [Prompt on 'Caesar' with 'What is his nomen?']</code>. A player whose answer matches 'Caesar' (by the question's typo rule) sees "Prompt: What is his nomen?" and gets 5 more seconds, once, with their answer left in the box to add to. The second answer must match the full answer; a right one keeps the buzz bonus. For several prompts, separate them with <code>;</code> inside the brackets. Leave out "with '…'" to show "More specific?". Players see the note with the answer afterwards.</li>
       <li><strong>Strict</strong> (optional 6th column): write <code>strict</code> and the answer must be spelled exactly. Leave it blank and small typos are forgiven: vowel slips in words of 5+ letters (1 for 5–7 letters, 2 for 8+) and alike-sounding consonants (c/k, f/ph, c/ch, x/ks); other consonants must be right. Case, punctuation, macrons and i/j, u/v are always ignored.</li>
       <li>Check the week, click <strong>Check</strong>, then <strong>Save</strong>.</li>
@@ -99,4 +100,4 @@
     </ul>
   </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='admin.js', v=12) }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='format.js', v=1) }}"></script><script src="{{ url_for('static', filename='admin.js', v=13) }}"></script>{% endblock %}
