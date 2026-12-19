@@ -14,7 +14,10 @@ def variants(line):
     yield "***" + line + "***"                                              # all bold italic
     yield " ".join("**" + w + "**" for w in line.split(" "))                # every word bold
     yield line.replace("(", "(*").replace(")", "*)")                        # optional parts italic
-    yield re.sub(r"\{([^}]*)\}", lambda m: "{" + "/".join("*" + p + "*" for p in m.group(1).split("/")) + "}", line)
+    def italic_options(m):                                                  # each {a/b} option italic
+        sep = "//" if "//" in m.group(1) else "/"
+        return "{" + sep.join("*" + p.strip() + "*" for p in m.group(1).split(sep)) + "}"
+    yield re.sub(r"\{([^}]*)\}", italic_options, line)
     yield line.upper()
 
 
