@@ -686,10 +686,10 @@ def game_start():
             rows = db.execute("SELECT question, answer, 'main' AS series, category, strict FROM questions WHERE week = ? "
                               "AND LOWER(difficulty) = ? AND category = ?",
                               (week, difficulty, category)).fetchall()
-        main = [{"q": r["question"], "a": r["answer"], "tb": False, "s": is_strict(r["category"], r["strict"])}
-                for r in rows if r["series"] == "main"]
-        tbs = [{"q": r["question"], "a": r["answer"], "tb": True, "s": is_strict(r["category"], r["strict"])}
-               for r in rows if r["series"] == "tiebreaker"]
+        main = [{"q": r["question"], "a": r["answer"], "tb": False, "s": is_strict(r["category"], r["strict"]),
+                 "c": r["category"]} for r in rows if r["series"] == "main"]
+        tbs = [{"q": r["question"], "a": r["answer"], "tb": True, "s": is_strict(r["category"], r["strict"]),
+                "c": r["category"]} for r in rows if r["series"] == "tiebreaker"]
         random.shuffle(main)
         random.shuffle(tbs)
         # A round is always its set size; if extra questions were loaded by mistake, play a random set.
@@ -860,6 +860,31 @@ def game_report():
         db.close()
 
 
+# At these levels every category question is in the full round, so a full round also counts as a
+# score in each category: the points the player made on that category's questions.
+FULL_ROUND_FEEDS_CATEGORIES = ("novice", "intermediate")
+
+
+def full_round_category_scores(db, week, difficulty, category):
+    """{username: points on `category` questions} from this week's finished full rounds at this level."""
+    games = db.execute("SELECT username, questions, results FROM games WHERE week = ? AND LOWER(difficulty) = ? "
+                       "AND category IS NULL AND finished = 1", (week, difficulty)).fetchall()
+    if not games:
+        return {}
+    # Games dealt before questions carried their category: look it up by the question's wording.
+    saved = {r["question"]: r["category"] for r in db.execute(
+        "SELECT question, category FROM questions WHERE week = ? AND LOWER(difficulty) = ?", (week, difficulty))}
+    out = {}
+    for g in games:
+        questions, results = json.loads(g["questions"]), json.loads(g["results"])
+        points = 0.0
+        for q, res in zip(questions, results):
+            if (q["c"] if "c" in q else saved.get(q["q"])) == category and res:
+                points += res.get("points") or 0
+        out[g["username"]] = max(out.get(g["username"], 0), round(points, 1))
+    return out
+
+
 @app.route("/leaderboard", methods=["GET"])
 def leaderboard():
     current = get_current_week()
@@ -879,10 +904,13 @@ def leaderboard():
             FROM scores
             WHERE LOWER(difficulty) = ? AND week = ? AND category IS ?
             GROUP BY username
-            ORDER BY score DESC
-            LIMIT 10
         """, (diff, week, category)).fetchall()
-        scores_by_difficulty[diff] = [dict(s) for s in scores]
+        best = {r["username"]: r["score"] for r in scores}
+        if category is not None and diff in FULL_ROUND_FEEDS_CATEGORIES:
+            for name, pts in full_round_category_scores(db, week, diff, category).items():
+                best[name] = max(best.get(name, pts), pts)
+        ranked = sorted(best.items(), key=lambda kv: -kv[1])[:10]
+        scores_by_difficulty[diff] = [{"username": n, "score": sc} for n, sc in ranked]
 
     db.close()
     return jsonify({"week": week, "category": category, "scores": scores_by_difficulty})
