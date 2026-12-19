@@ -861,7 +861,8 @@ def game_report():
 
 
 # At these levels every category question is in the full round, so a full round also counts as a
-# score in each category: the points the player made on that category's questions.
+# score in each category: what the player made on that category's questions, with tiebreakers
+# scored as in a category round (10 plus the speed bonus) rather than 0.1.
 FULL_ROUND_FEEDS_CATEGORIES = ("novice", "intermediate")
 
 
@@ -879,7 +880,12 @@ def full_round_category_scores(db, week, difficulty, category):
         questions, results = json.loads(g["questions"]), json.loads(g["results"])
         points = 0.0
         for q, res in zip(questions, results):
-            if (q["c"] if "c" in q else saved.get(q["q"])) == category and res:
+            if (q["c"] if "c" in q else saved.get(q["q"])) != category or not res:
+                continue
+            if q.get("tb"):
+                # a tiebreaker counts what it's worth in a category round, where it plays as a normal question
+                points += points_for(dict(q, tb=False), res.get("buzz_index")) if res.get("correct") else 0
+            else:
                 points += res.get("points") or 0
         out[g["username"]] = max(out.get(g["username"], 0), round(points, 1))
     return out

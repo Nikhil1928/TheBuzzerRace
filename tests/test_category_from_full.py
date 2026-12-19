@@ -28,13 +28,14 @@ def test_full_round_points_show_on_category_boards(env):
     w = ab.get_current_week()
     qs = ([{"q": f"L{i}", "a": "a", "tb": False, "c": "language"} for i in range(3)]
           + [{"q": f"H{i}", "a": "a", "tb": False, "c": "history"} for i in range(3)]
-          + [{"q": "T0", "a": "a", "tb": True, "c": "language"}])
-    add_game(db, "nova", w, "novice", qs, [10, 13, 0, 15, 0, 0, 0.1])      # language 23.1, history 15
+          + [{"q": "T0 has four words", "a": "a", "tb": True, "c": "language"}])
+    # the tiebreaker, buzzed at word 0 of 4, is worth 15 in a category round: language 10 + 13 + 15 = 38
+    add_game(db, "nova", w, "novice", qs, [10, 13, 0, 15, 0, 0, 0.1])
     add_game(db, "nico", w, "novice", qs[:5], [0, 0, 0, 10, 10],
              category=None)
     add_game(db, "cat", w, "novice", qs[:3], [15, 15, 15], category="language")   # played the category round
     lang = {e["username"]: e["score"] for e in board(get, w, "language")["novice"]}
-    assert lang == {"cat": 45, "nova": 23.1, "nico": 0}
+    assert lang == {"cat": 45, "nova": 38, "nico": 0}
     assert [e["username"] for e in board(get, w, "language")["novice"]] == ["cat", "nova", "nico"]
     hist = {e["username"]: e["score"] for e in board(get, w, "history")["novice"]}
     assert hist == {"nova": 15, "nico": 20}
