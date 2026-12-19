@@ -18,6 +18,8 @@ An optional "week" column overrides the week chosen on the page. Old files in th
 also work as they are.
 """
 import csv
+
+from answer_check import prompt_problem
 import io
 import re
 
@@ -144,7 +146,9 @@ def check_row(rec, label="This question", default_week=None):
         return None, f"{label}: week '{week_text}' isn't a number."
     if not week or week < 1:
         return None, f"{label}: no week given."
-    if len(question) > 2000 or len(answer) > 300:
+    if prompt_problem(answer):
+        return None, f"{label}: {prompt_problem(answer)}"
+    if len(question) > 2000 or len(answer) > 500:
         return None, f"{label}: the question or answer is too long."
     if strict_text not in _STRICT_VALUES:
         return None, f"{label}: the strict column says '{strict_value}'. Write strict, or leave it blank to allow small typos."

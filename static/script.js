@@ -427,6 +427,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const data = await postJSON('/game/answer', { game_id: gameId, answer: answerInput.value });
+      if (data.prompt) {
+        showPrompt(data.prompt, data.seconds);
+        return;
+      }
       setScore(data.score);
       if (data.correct) {
         endQuestion('correct', `Correct! +${Number(data.points).toFixed(1)} points`, data);
@@ -436,6 +440,19 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       showConnectionError(err);
     }
+  }
+
+  // One more try: their answer stays in the box so they can add to it.
+  function showPrompt(text, seconds) {
+    answering = true;
+    setResult('prompt', `Prompt: ${text}`);
+    showControl('answer');
+    answerInput.disabled = false;
+    submitAnswer.disabled = false;
+    answerInput.focus();
+    const end = answerInput.value.length;
+    answerInput.setSelectionRange(end, end);
+    startCountdown(seconds, 'Time to answer', () => timeUp(), true);
   }
 
   // Buzz or answer timer ran out.

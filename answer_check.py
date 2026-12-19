@@ -4,6 +4,8 @@ before they've answered.
 Answer lines can use:
   {Earth/Terra}          either option is accepted (also {a//b})
   Pacific (Ocean)        the part in brackets is optional
+  [Prompt on 'Caesar' with 'What is his nomen?']
+                         an answer matching 'Caesar' gets one more try, with that question shown
 """
 import re
 import unicodedata
@@ -241,6 +243,46 @@ def _close(answer, candidate):
     return len(a) == len(c) and all(_word_close(x, y) for x, y in zip(a, c))
 
 
+# ── Prompts ──────────────────────────────────────────────────────────
+_NOTE = re.compile(r"\[([^\]]*)\]")
+_PROMPT = re.compile(r"prompt\s+on\s+'(.+?)'(?:\s+with\s+'(.+?)')?\s*(?=[;,]|$|prompt\s+on)", re.I | re.S)
+DEFAULT_PROMPT = "More specific?"
+
+
+def split_prompts(answer):
+    """'julius caesar [Prompt on 'Caesar' with 'What is his nomen?']' ->
+    ('julius caesar', [('Caesar', 'What is his nomen?')]). Several are allowed, in one note
+    (separated by ; or ,) or in several. Without 'with', the prompt shown is DEFAULT_PROMPT."""
+    text = str(answer or "")
+    prompts = []
+    for note in _NOTE.findall(text):
+        prompts += [(m.group(1).strip(), (m.group(2) or DEFAULT_PROMPT).strip()) for m in _PROMPT.finditer(note.strip())]
+    return _SPACES.sub(" ", _NOTE.sub(" ", text)).strip(), prompts
+
+
+def prompt_problem(answer):
+    """Why a note in square brackets can't be read, or None if it's fine (or there isn't one)."""
+    text = str(answer or "")
+    if text.count("[") != text.count("]"):
+        return "a [ ] note isn't closed."
+    for note in _NOTE.findall(text):
+        rest = _PROMPT.sub("", note.strip())
+        if not _PROMPT.search(note.strip()) or re.sub(r"[\s;,]", "", rest):
+            return (f"the note [{note.strip()}] should read [Prompt on 'partial answer' with 'question to show']; "
+                    "put both in single quotes.")
+    return None
+
+
+def prompt_for(user_answer, correct_answer, strict=False):
+    """The prompt to show if the answer isn't right but matches a 'prompt on' answer, else None."""
+    if is_correct(user_answer, correct_answer, strict):
+        return None
+    for partial, shown in split_prompts(correct_answer)[1]:
+        if is_correct(user_answer, partial, strict):
+            return shown
+    return None
+
+
 def is_correct(user_answer, correct_answer, strict=False):
     """Right if the player's answer is one of the answer line's readings: in the order written,
     optional (bracketed) parts left out or kept, {a/b} alternatives, ignoring case, accents and
@@ -252,7 +294,8 @@ def is_correct(user_answer, correct_answer, strict=False):
     user_answer = str(user_answer or "")
     if not user_answer.strip():
         return False
-    answer = re.sub(r"""^["'](.*)["']$""", r"\1", str(correct_answer or "").strip())
+    answer = split_prompts(correct_answer)[0]                  # a [prompt on ...] note isn't part of the answer
+    answer = re.sub(r"""^["'](.*)["']$""", r"\1", answer)
     acceptable = expand_optional(answer)
     if not acceptable:
         return False

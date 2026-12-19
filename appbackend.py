@@ -19,7 +19,7 @@ import os
 import re
 import pytz
 
-from answer_check import is_correct, is_strict, display_answer
+from answer_check import is_correct, is_strict, display_answer, prompt_for
 from questions_io import (parse_questions, save_questions, summarize, empty_counts, shortfalls, combine, check_row,
                           CATEGORIES, CATEGORIES_BY_DIFFICULTY, length_warnings,
                           FULL_MAIN, FULL_TIEBREAKERS, CATEGORY_SIZE)
@@ -98,6 +98,7 @@ ADMIN_USER_IDS = {int(x) for x in os.environ.get("ADMIN_USER_IDS", "18").split("
 WORD_INTERVAL = 0.343
 BUZZ_WINDOW = 5        # time to buzz after the last word appears
 ANSWER_WINDOW = 8      # time to answer after buzzing
+PROMPT_WINDOW = 5      # time to add to an answer after a prompt
 GRACE = 3              # allowance for slow connections
 BUZZ_SLACK_WORDS = 4   # how far before the server's own estimate a buzz may be claimed
 MAIN_POINTS = 10
@@ -227,6 +228,11 @@ def init_db():
         )
     """)
     db.execute("CREATE INDEX IF NOT EXISTS games_user_week ON games (user_id, week, difficulty)")
+    # Prompts: which question was prompted (one prompt per question), until when, and the first answer.
+    game_columns = [r[1] for r in db.execute("PRAGMA table_info(games)")]
+    for col, kind in (("prompt_pos", "INTEGER"), ("prompt_until", "REAL"), ("prompt_answer", "TEXT")):
+        if col not in game_columns:
+            db.execute(f"ALTER TABLE games ADD COLUMN {col} {kind}")
     # Category rounds: NULL category means the full round (and all older data).
     for table in ("questions", "games", "scores"):
         columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
@@ -789,12 +795,21 @@ def game_answer():
             return jsonify({"status": "error", "message": "Buzz first"}), 409
         q = current_question(game)
         answer = str(data.get("answer") or "")[:200]
-        if now() - game["buzz_at"] > ANSWER_WINDOW + GRACE:
-            score = resolve_current(db, game)
+        prompted = game["prompt_pos"] == game["pos"]
+        deadline = game["prompt_until"] if prompted else game["buzz_at"] + ANSWER_WINDOW
+        if now() > deadline + GRACE:
+            score = resolve_current(db, game, answer=game["prompt_answer"] if prompted else None)
             return jsonify({"status": "success", "late": True, "correct": False, "points": 0,
                             "score": score, "correct_answer": display_answer(q["a"])})
 
-        correct = is_correct(answer, q["a"], strict=q.get("s", False))
+        strict = q.get("s", False)
+        if not prompted:
+            shown = prompt_for(answer, q["a"], strict)
+            if shown:          # one more try; a right answer then keeps the bonus from the buzz
+                save_game(db, game["id"], prompt_pos=game["pos"], prompt_until=now() + PROMPT_WINDOW, prompt_answer=answer)
+                return jsonify({"status": "success", "prompt": shown, "seconds": PROMPT_WINDOW})
+
+        correct = is_correct(answer, q["a"], strict=strict)
         points = 0.0
         if correct:
             points = points_for(q, game["buzz_index"])
@@ -816,7 +831,8 @@ def game_skip():
         if game["pos"] < 0:
             return jsonify({"status": "error", "message": "No question yet"}), 409
         if game["phase"] in ("reading", "buzzed"):
-            resolve_current(db, game)
+            # ran out of time after a prompt: the first answer is what's recorded
+            resolve_current(db, game, answer=game["prompt_answer"] if game["prompt_pos"] == game["pos"] else None)
             game = db.execute("SELECT * FROM games WHERE id = ?", (game["id"],)).fetchone()
         return question_over_response(game, current_question(game))
     finally:
